@@ -1,0 +1,67 @@
+"""Server va agent uchun umumiy protokol konstantalari.
+
+Binary kadr: 10 baytlik header (big-endian) + JPEG baytlari.
+    version(1) | kind(1) | device_id(4) | width(2) | height(2)
+Agent device_id=0 yuboradi, server o'zinikini qo'yib ustozlarga uzatadi.
+"""
+from __future__ import annotations
+
+import struct
+from dataclasses import dataclass
+
+PROTOCOL_VERSION = 1
+FRAME_HEADER = struct.Struct("!BBIHH")
+FRAME_HEADER_SIZE = FRAME_HEADER.size  # 10
+MAX_FRAME_BYTES = 300 * 1024
+
+KIND_THUMB = 1
+KIND_BIG = 2
+
+# Rejimlar
+MODE_IDLE = "idle"
+MODE_THUMB = "thumb"
+MODE_BIG = "big"
+MODES = (MODE_IDLE, MODE_THUMB, MODE_BIG)
+
+# Rejim parametrlari: (kenglik px, JPEG sifat, interval s)
+THUMB_WIDTH, THUMB_QUALITY, THUMB_INTERVAL = 320, 45, 2.5
+BIG_WIDTH, BIG_QUALITY, BIG_INTERVAL = 1024, 60, 0.7
+FORCE_REFRESH_S = 30.0
+
+HEARTBEAT_S = 10.0
+OFFLINE_AFTER_S = 30.0
+RECONNECT_S = 5.0
+
+# WebSocket yopilish kodlari
+CLOSE_AUTH = 4401
+CLOSE_TIMEOUT = 4408
+CLOSE_REPLACED = 4409
+CLOSE_RATE = 4429
+
+
+@dataclass(frozen=True)
+class FrameHeader:
+    kind: int
+    device_id: int
+    width: int
+    height: int
+
+
+def pack_frame(kind: int, device_id: int, width: int, height: int, jpeg: bytes) -> bytes:
+    return FRAME_HEADER.pack(PROTOCOL_VERSION, kind, device_id, width, height) + jpeg
+
+
+def unpack_header(data: bytes) -> FrameHeader | None:
+    """Headerni o'qiydi; noto'g'ri bo'lsa None."""
+    if len(data) <= FRAME_HEADER_SIZE:
+        return None
+    version, kind, device_id, width, height = FRAME_HEADER.unpack_from(data)
+    if version != PROTOCOL_VERSION or kind not in (KIND_THUMB, KIND_BIG):
+        return None
+    return FrameHeader(kind, device_id, width, height)
+
+
+def restamp(data: bytes, device_id: int) -> bytes:
+    """Agentdan kelgan kadrga server tomonda device_id ni yozadi (JPEG qismi o'zgarmaydi)."""
+    version, kind, _, width, height = FRAME_HEADER.unpack_from(data)
+    return FRAME_HEADER.pack(version, kind, device_id, width, height) + data[FRAME_HEADER_SIZE:]

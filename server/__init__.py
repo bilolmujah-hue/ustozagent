@@ -1,0 +1,1 @@
+"""Sinf nazorat — server."""

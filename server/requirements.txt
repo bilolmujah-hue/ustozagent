@@ -1,0 +1,6 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+websockets>=13
+aiogram>=3.13,<4
+aiosqlite>=0.20
+tzdata>=2024.1

@@ -1,0 +1,159 @@
+# Arxitektura — Sinf nazorat
+
+## 1. Umumiy sxema
+
+```
+ O'quvchi notebooklari (agent)            Railway (bitta instance)                 Ustoz
+ ┌─────────────────────────┐   WSS    ┌──────────────────────────────┐  WSS   ┌──────────────────┐
+ │ agent.exe               │ ───────▶ │ FastAPI (uvicorn)            │ ◀───── │ Telegram Web App │
+ │  • ekran olish (mss)    │ JSON +   │  /ws/agent   /ws/teacher     │ JSON + │ (panel/, /panel) │
+ │  • bloklash oynasi (tk) │ binary   │  /api/...    /health /panel  │ binary └──────────────────┘
+ │  • ilova nazorati       │          │  Hub (xotiradagi jonli holat)│
+ │  • "Dars nazorati" belgi│          │  SQLite (DATABASE_PATH)      │  Bot API ┌──────────────┐
+ └─────────────────────────┘          │  aiogram bot (polling)       │ ───────▶ │ Telegram bot │
+                                      └──────────────────────────────┘          └──────────────┘
+```
+
+* **Bitta jarayon**: FastAPI + aiogram polling `lifespan` ichida. Jonli holat (`Hub`) xotirada.
+* **Kadrlar hech qachon diskka/bazaga yozilmaydi.** Xotirada har qurilmaning faqat oxirgi
+  thumbnaili turadi va dars tugaganda o'chiriladi.
+
+## 2. Fayllar ro'yxati
+
+```
+shared/protocol.py        # kadr headeri, xabar turlari, rejimlar (server ham, agent ham ishlatadi)
+
+server/
+  config.py               # env → Settings (dataclass), production/dev aniqlash
+  db.py                   # aiosqlite: devices, settings, events jadvallari
+  auth.py                 # initData HMAC, agent token xeshi, IP ban (FailedAuthTracker)
+  ratelimit.py            # TokenBucket
+  peers.py                # WsPeer: navbatli yozuvchi (sekin ulanish hammani to'xtatmasin)
+  alerts.py               # AlertManager: dedupe (60 s) + yig'ish (1 daqiqada >5 → bitta xabar)
+  hub.py                  # Hub: dars, online, lock, rejimlar, kadr marshruti, tick()
+  ws.py                   # /ws/agent, /ws/teacher handlerlari
+  api.py                  # /api/enroll, /api/devices, /api/policy, /health
+  bot.py                  # aiogram router + TelegramNotifier
+  main.py                 # create_app(), lifespan, fon vazifalar
+
+agent/
+  build_info.py           # SERVER_URL (CI build vaqtida yoziladi)
+  config.py               # config.json o'qish/yozish (%PROGRAMDATA%\SinfNazorat)
+  capture.py              # mss → Pillow → JPEG, o'zgarishni aniqlash xeshi
+  policy.py               # blocklist/whitelist moslash (platformaga bog'liq emas)
+  client.py               # asyncio WS klient: hello, heartbeat, rejimlar, qayta ulanish
+  ui_tk.py                # Tk: enroll oynasi, bloklash oynalari, "Dars nazorati" belgisi
+  windows/keyhook.py      # low-level keyboard hook (ctypes)
+  windows/apps.py         # faol oyna sarlavhasi + jarayon nomi (win32gui + psutil)
+  watchdog.py             # 7-bosqich: agent + kuzatuvchi jarayon
+  main.py                 # kirish nuqtasi
+  mac/                    # 9-bosqich
+
+panel/  index.html, app.css, app.js
+tools/  simulate_agents.py, e2e_check.py, run_local.sh/.bat, test_lock_windows.py
+tests/  pytest
+```
+
+## 3. Ma'lumotlar modeli (SQLite)
+
+| Jadval | Ustunlar | Izoh |
+|---|---|---|
+| `devices` | `id INTEGER PK`, `name TEXT`, `token_hash TEXT`, `platform TEXT`, `created_at REAL`, `last_seen REAL` | Revoke = qatorni o'chirish (token darhol yaroqsiz) |
+| `settings` | `key TEXT PK`, `value TEXT (JSON)` | `policy` = `{"mode":"blocklist","blocklist":[...],"whitelist":[...]}` |
+| `events` | `id INTEGER PK`, `ts REAL`, `device_id INTEGER NULL`, `kind TEXT`, `text TEXT` | Lenta uchun; oxirgi 500 tasi saqlanadi |
+
+Token: `secrets.token_urlsafe(32)` → serverda faqat `sha256(token)` hex. Solishtirish `hmac.compare_digest`.
+
+Xotiradagi holat (`Hub`): `lesson {started_at, ends_at}`, `agents {device_id → AgentSession}`,
+`teachers {TeacherSession}`, `locked set`, `thumbs {device_id → bytes}`, `viewing (teacher → device_id)`,
+`offline_since`, `seen_in_lesson`.
+
+## 4. WebSocket protokoli
+
+### 4.1 Binary kadr (ikkala yo'nalishda bir xil header, 10 bayt, big-endian)
+
+```
+struct "!BBIHH":  version(1)=1 | kind(1) 1=thumb 2=big | device_id(4) | width(2) | height(2) | JPEG...
+```
+Agent `device_id=0` yuboradi — server o'zinikini qo'yib ustozlarga uzatadi. Maksimal kadr: 300 KB.
+
+### 4.2 Agent ↔ server (`/ws/agent`)
+
+| Yo'nalish | `type` | Maydonlar | Ma'nosi |
+|---|---|---|---|
+| A→S | `hello` | `device_id`, `token`, `version`, `platform` | Birinchi xabar (10 s ichida). Xato bo'lsa yopiladi: `4401` |
+| S→A | `welcome` | `name`, `lesson{active,remaining_s}`, `locked`, `mode`, `policy` | Muvaffaqiyatli ulanish |
+| A→S | `hb` | — | Heartbeat, har 10 s |
+| S→A | `hb_ack` | `t` | Heartbeat javobi |
+| S→A | `lesson` | `active`, `remaining_s` | Dars boshlandi/tugadi |
+| S→A | `mode` | `mode`: `idle`/`thumb`/`big` | Kadr rejimi |
+| S→A | `lock` | `locked` | Bloklash/ochish |
+| S→A | `policy` | `mode`, `blocklist`, `whitelist` | Ilova nazorati sozlamasi |
+| S→A | `name` | `name` | Ism o'zgardi |
+| A→S | `status` | `locked` | Agent lock holatini tasdiqlaydi |
+| A→S | `alert` | `kind` (`blocked`/`not_allowed`), `match`, `title`, `process` | Taqiqlangan ilova (faqat dars vaqtida qabul qilinadi) |
+| A→S | *binary* | header + JPEG | Kadr (faqat dars vaqtida qabul qilinadi) |
+
+Yopilish kodlari: `4401` auth xato / revoke, `4408` heartbeat timeout, `4409` boshqa ulanish bilan almashtirildi,
+`4429` IP ban yoki rate limit.
+
+### 4.3 Ustoz ↔ server (`/ws/teacher`)
+
+| Yo'nalish | `type` | Maydonlar | Ma'nosi |
+|---|---|---|---|
+| T→S | `auth` | `init_data` | Birinchi xabar (Telegram `initData`) |
+| S→T | `state` | `lesson{active,started_at,ends_at}`, `devices[{id,name,online,locked,platform}]`, `policy`, `me` | To'liq holat (har o'zgarishda) |
+| S→T | `events` | `items[]` | Oxirgi 50 voqea (ulanganda) |
+| S→T | `event` | `item{id,ts,device_id,kind,text}` | Yangi voqea/alert |
+| S→T | `frames_clear` | — | Dars tugadi — thumbnail larni tozalash |
+| S→T | *binary* | header + JPEG | Kadr (`thumb` hammaga, `big` faqat ko'rayotganga) |
+| T→S | `lesson_start` / `lesson_stop` | — | Dars boshlash/tugatish |
+| T→S | `lock` / `unlock` | `device_id` | Bitta qurilma |
+| T→S | `lock_all` / `unlock_all` | — | Hammasi |
+| T→S | `view` | `device_id` yoki `null` | Katta ko'rinish ochish/yopish |
+| T→S | `ping` | — | Har 15 s; server `pong` qaytaradi |
+| S→T | `error` | `message` | Masalan, "Dars boshlanmagan" |
+
+### 4.4 Rejim qoidasi (`Hub.desired_mode`)
+
+```
+dars yo'q                  → (agent hech narsa yubormaydi, rejim = idle)
+dars bor, ustoz ulanmagan  → idle
+dars bor, ustoz ulangan    → thumb
+kimdir shu qurilmani ochgan → big   (big rejimda agent har 2.5 s thumb ham yuboradi)
+```
+Rejim o'zgarganda agent darhol bitta kadr yuboradi; keyin faqat o'zgarish bo'lsa (32×18 kulrang,
+16 darajaga kvantlangan xesh) yoki 30 s o'tganda.
+
+## 5. REST
+
+| Metod | Yo'l | Auth | Izoh |
+|---|---|---|---|
+| GET | `/health` | — | `{"ok":true}` |
+| POST | `/api/enroll` | `ENROLL_CODE` | `{code,name,platform}` → `{device_id,token,name}` |
+| PATCH | `/api/devices/{id}` | ustoz | `{name}` |
+| DELETE | `/api/devices/{id}` | ustoz | revoke |
+| GET/PUT | `/api/policy` | ustoz | blocklist/whitelist |
+
+Ustoz REST so'rovlari `X-Telegram-Init-Data` headeri bilan.
+
+## 6. Xavfsizlik
+
+* initData: `secret = HMAC_SHA256("WebAppData", BOT_TOKEN)`, `hash = HMAC_SHA256(secret, data_check_string)`,
+  `auth_date` ≤ 24 soat, `user.id ∈ TEACHER_IDS`.
+* `DEV_TEACHER_BYPASS=1` faqat: production emas (`RAILWAY_ENVIRONMENT` yo'q, `PUBLIC_URL` localhost yoki bo'sh)
+  **va** so'rov `127.0.0.1/::1` dan kelgan bo'lsa.
+* IP ban: 5 daqiqada 20 ta noto'g'ri auth → 10 daqiqa ban. (Sinf bitta NAT IP ortida bo'lgani uchun chegara yuqori.)
+  Railway ortida IP = `X-Forwarded-For` ning oxirgi elementi.
+* Rate limit (TokenBucket): agent JSON 5/s (burst 20), kadr 6/s (burst 12), ustoz 20/s (burst 40).
+  Chegaradan oshganlar tashlanadi, juda ko'p bo'lsa ulanish `4429` bilan yopiladi.
+* Dars tashqarisida kadr/alert rad etiladi. Dars `LESSON_MAX_MINUTES` dan keyin avtomatik tugaydi.
+* Agent xavfsizligi: dars tugasa yoki `remaining_s` o'tsa yoki server bilan aloqa 10 daqiqadan ko'p uzilsa —
+  bloklash o'z-o'zidan ochiladi (o'quvchi abadiy qulflanib qolmasligi uchun).
+
+## 7. Agent ichki tuzilishi
+
+* Asosiy oqim — Tk (`ui_tk.py`): enroll oynasi, belgi, bloklash oynalari (har monitor uchun bitta `Toplevel`).
+* Fon oqimi — asyncio (`client.py`). UI ga buyruqlar `queue.Queue` orqali, Tk `after(100)` bilan o'qiladi.
+* Ekran olish alohida bitta ishchi oqimda (mss obyekti oqimga bog'langan).
+* Platformaga bog'liq qismlar `Platform` interfeysi orqali — simulyator shu klientni soxta platforma bilan ishlatadi.
