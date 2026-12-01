@@ -178,3 +178,22 @@ Ustoz REST so'rovlari `X-Telegram-Init-Data` headeri bilan.
 * Offline alert (server): dars vaqtida ulangan qurilma 30 s dan ko'p offline bo'lsa → Telegram
   "⚠️ Ism: agent o'chdi / aloqa uzildi (HH:MM)", qayta ulansa lentaga "qayta ulandi".
 * Qo'lda test: `tools/test_apps_windows.py` (serverga hech narsa yubormaydi).
+
+## 9. Windows o'rnatish, watchdog, CI (7-bosqich)
+
+* **Bitta `.exe`, ikki rol.** `SinfNazorat.exe` — agent (UI + tarmoq). U o'zini `--guard` bilan yana ishga
+  tushiradi — kuzatuvchi (UI/tarmoq yo'q). Tiriklik nomli mutexlar orqali: `Local\SinfNazoratAgent`,
+  `Local\SinfNazoratGuard` (jarayon qanday o'lmasin, yadro mutexni bo'shatadi). Har soniyada tekshiriladi;
+  sherik yo'q bo'lsa qayta ishga tushiriladi (`agent/watchdog.py: Keeper`; 60 s da 5 marta yiqilsa — 30 s tanaffus).
+* Respawn qilinganda `PYINSTALLER_RESET_ENVIRONMENT=1` — onefile nusxa o'z vaqtinchalik papkasini ochadi.
+* **To'xtatish:** `C:\Program Files\SinfNazorat\stop.flag` (faqat admin yoza oladi) — bor bo'lsa agent ishga
+  tushmaydi, guard chiqib ketadi. `install/uninstall.ps1` shundan foydalanadi.
+* Ro'yxatdan o'tmagan agent oynasi yopilsa guard ham chiqadi (o'quvchini qayta-qayta bezovta qilmaslik uchun).
+* **Autostart:** Task Scheduler `\SinfNazorat\SinfNazorat` — AtLogOn (har qanday foydalanuvchi, `BUILTIN\Users`
+  guruhi SID orqali), `RunLevel Limited`, `ExecutionTimeLimit 0`, `MultipleInstances IgnoreNew`,
+  har 5 daqiqada takror (ikkala jarayon o'ldirilsa ham qaytadi).
+* **Fayllar:** `.exe` → `C:\Program Files\SinfNazorat\` (o'quvchi yoza olmaydi); `config.json` →
+  `C:\ProgramData\SinfNazorat\` (Users: Modify); loglar → `%LOCALAPPDATA%\SinfNazorat\agent.log`, `guard.log`.
+* **CI:** `.github/workflows/tests.yml` (push/PR: pytest + e2e, Linux va Windows, installer skriptlari sintaksisi
+  va `-DryRun`), `.github/workflows/release.yml` (`v*` tag: build_info ← `AGENT_SERVER_URL` + versiya,
+  PyInstaller, `--selftest`, zip + SHA256 → GitHub Releases).

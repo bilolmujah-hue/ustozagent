@@ -42,3 +42,14 @@ def test_bad_header_rejected():
     assert protocol.unpack_header(b"short") is None
     bad = protocol.FRAME_HEADER.pack(9, 1, 0, 1, 1) + b"x"
     assert protocol.unpack_header(bad) is None
+
+
+def test_installer_files_ascii_and_present():
+    """Windows PowerShell 5.1 BOM siz UTF-8 ni noto'g'ri o'qiydi — skriptlar faqat ASCII bo'lsin."""
+    d = ROOT / "installer" / "windows"
+    for name in ["install.bat", "install.ps1", "uninstall.bat", "uninstall.ps1"]:
+        data = (d / name).read_bytes()
+        assert data.isascii(), name
+    for name in ["docs/WINDOWS_INSTALL.md", "docs/LIMITATIONS.md", ".github/workflows/release.yml",
+                 ".github/workflows/tests.yml"]:
+        assert (ROOT / name).is_file(), name

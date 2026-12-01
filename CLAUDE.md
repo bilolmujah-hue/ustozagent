@@ -16,7 +16,11 @@ Har sessiya boshida avval `docs/SPEC.md` (to'liq topshiriq) va `docs/ARCHITECTUR
 - Lokal ishga tushirish: `tools/run_local.bat` (yoki `tools/run_local.sh`), panel: http://127.0.0.1:8000/panel/
 - Agent (dev): `.venv/Scripts/python -m agent --server http://127.0.0.1:8000`
 - Bloklash oynasi testi (Windows, 4 s): `.venv/Scripts/python tools/test_lock_windows.py --auto`
-- Agent .exe: `tools/build_exe.bat [SERVER_URL]` → `build/dist/SinfNazorat.exe`
+- Agent .exe: `tools/build_exe.bat [SERVER_URL] [VERSION]` → `build/dist/SinfNazorat.exe`; tekshiruv: `SinfNazorat.exe --selftest`
+- Watchdog jonli testi: `.venv/Scripts/python tools/test_watchdog.py [--exe build/dist/SinfNazorat.exe]`
+- Ilova nazorati qo'lda: `.venv/Scripts/python tools/test_apps_windows.py`
+- O'rnatuvchi: `installer/windows/install.bat` / `uninstall.bat` (admin; `install.ps1 -DryRun` tizimga tegmaydi)
+- Release: `git tag vX.Y.Z && git push origin vX.Y.Z` → GitHub Actions `.exe` + zip ni Releases ga qo'yadi
 - Real notebook sinovi (LAN): `tools/run_test_server.bat` + `docs/TEST_STAGE5.md`
 - Muhit: lokal Python 32-bit; psutil faqat binary wheel (`--only-binary :all:`), VC++ build tools yo'q.
 

@@ -25,5 +25,5 @@ Panel: http://127.0.0.1:8000/panel/
 - BotFather da bot yaratish va Menu Button / Web App sozlash
 - Telegram ID ni bilish (@userinfobot)
 - Railway da deploy (Volume bilan) — `docs/RAILWAY.md`
-- Notebooklarga o'rnatish — `docs/WINDOWS_INSTALL.md`, `docs/MAC_INSTALL.md`
-- Cheklovlar — `docs/LIMITATIONS.md`
+- Notebooklarga o'rnatish — [docs/WINDOWS_INSTALL.md](docs/WINDOWS_INSTALL.md), `docs/MAC_INSTALL.md`
+- Cheklovlar — [docs/LIMITATIONS.md](docs/LIMITATIONS.md)

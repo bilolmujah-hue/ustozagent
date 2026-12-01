@@ -1,0 +1,35 @@
+# Har push / PR da: pytest + e2e simulyatsiya (Linux va Windows).
+name: tests
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+      - run: python tools/e2e_check.py
+      - name: Installer skriptlari (sintaksis + dry run)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          foreach ($f in Get-ChildItem installer/windows/*.ps1) {
+            $errs = $null; $tok = $null
+            [void][System.Management.Automation.Language.Parser]::ParseInput((Get-Content -Raw $f.FullName), [ref]$tok, [ref]$errs)
+            if ($errs.Count) { $errs | ForEach-Object { Write-Host "$($f.Name): $($_.Message) @$($_.Extent.StartLineNumber)" }; exit 1 }
+            Write-Host "$($f.Name): OK"
+          }
+          powershell -NoProfile -ExecutionPolicy Bypass -File installer/windows/install.ps1 -DryRun
+          if ($LASTEXITCODE -ne 0) { exit 1 }

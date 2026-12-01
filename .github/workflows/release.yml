@@ -1,0 +1,88 @@
+# v* tag push qilinganda: Windows agent .exe yig'iladi, tekshiriladi va GitHub Releases ga qo'yiladi.
+#   git tag v0.2.0 && git push origin v0.2.0
+# Secret: AGENT_SERVER_URL (masalan https://sinf.up.railway.app) — .exe ichiga yoziladi.
+name: release-windows-agent
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Kutubxonalar
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r agent/requirements.txt "pyinstaller>=6.10"
+
+      - name: Testlar (agent qismi)
+        run: |
+          pip install -r requirements-dev.txt
+          python -m pytest -q
+
+      - name: build_info (server manzili + versiya)
+        shell: python
+        env:
+          AGENT_SERVER_URL: ${{ secrets.AGENT_SERVER_URL }}
+        run: |
+          import os
+          ref = os.environ.get("GITHUB_REF_NAME", "")
+          version = ref[1:] if ref.startswith("v") else "dev-" + os.environ["GITHUB_SHA"][:7]
+          url = os.environ.get("AGENT_SERVER_URL", "").strip().rstrip("/")
+          if not url:
+              print("::warning::AGENT_SERVER_URL secret yo'q — agent birinchi ishga tushganda server manzilini so'raydi")
+          with open("agent/build_info.py", "w", encoding="utf-8") as f:
+              f.write(f'"""CI yozgan fayl."""\nSERVER_URL = {url!r}\nVERSION = {version!r}\n')
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"AGENT_VERSION={version}\n")
+
+      - name: PyInstaller
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --noconsole --name SinfNazorat --paths . `
+            --hidden-import agent.windows.keyhook --hidden-import agent.windows.apps `
+            --distpath build/dist --workpath build/work --specpath build agent_entry.py
+
+      - name: Selftest (.exe ichidagi modullar)
+        run: |
+          $p = Start-Process -FilePath build/dist/SinfNazorat.exe -ArgumentList "--selftest" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:LOCALAPPDATA/SinfNazorat/agent.log" -ErrorAction SilentlyContinue; exit 1 }
+          Get-Content "$env:LOCALAPPDATA/SinfNazorat/agent.log" -Tail 3
+
+      - name: Paket (zip)
+        run: |
+          $dir = "build/SinfNazorat-windows"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item build/dist/SinfNazorat.exe, installer/windows/*, docs/WINDOWS_INSTALL.md $dir
+          Compress-Archive -Path "$dir/*" -DestinationPath "build/SinfNazorat-windows-$env:AGENT_VERSION.zip" -Force
+          Get-FileHash build/dist/SinfNazorat.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  SinfNazorat.exe" } |
+            Out-File -Encoding ascii build/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SinfNazorat-windows
+          path: |
+            build/dist/SinfNazorat.exe
+            build/SinfNazorat-windows-*.zip
+
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/dist/SinfNazorat.exe
+            build/SinfNazorat-windows-*.zip
+            build/SHA256SUMS.txt
+          body: |
+            Windows agent. O'rnatish: `SinfNazorat-windows-*.zip` ni oching va `install.bat` ni ishga tushiring.
+            Batafsil: docs/WINDOWS_INSTALL.md

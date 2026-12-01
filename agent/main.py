@@ -10,7 +10,7 @@ import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import build_info, config
+from . import build_info, config, watchdog
 from .capture import ScreenGrabber
 from .client import AgentClient
 from .enroll import enroll
@@ -29,12 +29,12 @@ def log_dir() -> Path:
     return base / "SinfNazorat"
 
 
-def setup_logging(debug: bool) -> None:
+def setup_logging(debug: bool, filename: str = "agent.log") -> None:
     handlers: list[logging.Handler] = []
     try:
         d = log_dir()
         d.mkdir(parents=True, exist_ok=True)
-        handlers.append(RotatingFileHandler(d / "agent.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8"))
+        handlers.append(RotatingFileHandler(d / filename, maxBytes=1_000_000, backupCount=2, encoding="utf-8"))
     except OSError:
         pass
     if sys.stderr is not None:  # PyInstaller --noconsole da stderr yo'q
@@ -58,17 +58,25 @@ def set_dpi_aware() -> None:
             pass
 
 
-_mutex = None
+_instance = watchdog.InstanceLock()  # bitta sessiyada bitta agent (mutex jarayon tirik ekan band)
 
 
-def single_instance() -> bool:
-    """Bitta foydalanuvchi sessiyasida faqat bitta agent."""
-    global _mutex
-    if sys.platform != "win32":
-        return True
-    import ctypes
-    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\SinfNazoratAgent")
-    return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
+def selftest() -> int:
+    """CI/o'rnatishdan keyin: barcha modullar .exe ichida bormi (oyna ochmaydi, serverga ulanmaydi)."""
+    import tkinter  # noqa: F401
+
+    import PIL.Image  # noqa: F401
+    import websockets  # noqa: F401
+
+    from . import capture, client, enroll as _enroll, policy, ui_tk  # noqa: F401
+    if sys.platform == "win32":
+        import psutil  # noqa: F401
+        import win32gui  # noqa: F401
+
+        from .windows import apps, keyhook  # noqa: F401
+        apps.WindowsApps()
+    log.info("selftest OK (%s)", build_info.VERSION)
+    return 0
 
 
 class DesktopPlatform:
@@ -121,14 +129,35 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--config", type=Path, help="config.json yo'li")
     p.add_argument("--reset", action="store_true", help="Ro'yxatdan o'tish ma'lumotlarini o'chirish")
     p.add_argument("--debug", action="store_true")
+    p.add_argument("--guard", action="store_true", help=argparse.SUPPRESS)  # watchdog kuzatuvchi jarayoni
+    p.add_argument("--watchdog", dest="watchdog", action="store_true", default=None,
+                   help="kuzatuvchi jarayonni yoqish (.exe da standart yoqilgan)")
+    p.add_argument("--no-watchdog", dest="watchdog", action="store_false")
+    p.add_argument("--selftest", action="store_true", help="modullarni tekshirib chiqish (CI)")
+    p.add_argument("--version", action="version", version=build_info.VERSION)
     args = p.parse_args(argv)
 
+    cfg_path = args.config or config.default_config_path()
+    # agent ↔ guard qayta ishga tushirganda shu argumentlar uzatiladi
+    passthrough = ((["--server", args.server] if args.server else [])
+                   + (["--config", str(args.config)] if args.config else [])
+                   + (["--debug"] if args.debug else [])
+                   + (["--watchdog"] if args.watchdog else []))
+    if args.guard:
+        setup_logging(args.debug, "guard.log")
+        return watchdog.run_guard(passthrough, cfg_path, lambda: config.load(cfg_path).enrolled)
+
     setup_logging(args.debug)
+    if args.selftest:
+        return selftest()
     set_dpi_aware()
-    if not single_instance():
+    stop_flag = watchdog.stop_flag_path(cfg_path)
+    if stop_flag.exists():
+        log.info("stop.flag bor (%s) — agent ishga tushmaydi", stop_flag)
+        return 0
+    if not _instance.acquire(watchdog.ROLE_AGENT):
         log.info("agent allaqachon ishlayapti")
         return 0
-    cfg_path = args.config or config.default_config_path()
     if args.reset:
         config.clear_credentials(cfg_path)
     cfg = config.load(cfg_path)
@@ -171,6 +200,9 @@ def main(argv: list[str] | None = None) -> int:
             pass
         ui.call(show_enroll, "Bu qurilma ro'yxatdan o'chirilgan. Qayta ro'yxatdan o'ting.")
 
+    use_watchdog = watchdog.frozen() if args.watchdog is None else args.watchdog
+    if use_watchdog and sys.platform == "win32":
+        watchdog.guard_agent_side(passthrough, cfg_path)
     if cfg.enrolled and cfg.effective_server:
         start_client(cfg)
     else:
