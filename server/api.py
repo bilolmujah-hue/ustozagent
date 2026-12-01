@@ -45,7 +45,16 @@ def require_teacher(request: Request, x_telegram_init_data: str = Header(default
 
 
 @router.get("/health")
-async def health() -> dict:
+async def health(request: Request) -> dict:
+    """Railway healthcheck: server va SQLite (Volume) ishlayaptimi."""
+    db = getattr(request.app.state, "db", None)
+    try:
+        if db is None or db.conn is None:
+            raise RuntimeError("db yopiq")
+        async with db.conn.execute("SELECT 1") as cur:
+            await cur.fetchone()
+    except Exception as e:
+        raise HTTPException(503, "Baza ishlamayapti") from e
     return {"ok": True}
 
 

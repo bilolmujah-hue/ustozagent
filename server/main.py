@@ -59,6 +59,10 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
         await hub.load()
         tracker = FailedAuthTracker()
         app.state.settings, app.state.hub, app.state.db, app.state.auth_tracker = settings, hub, db, tracker
+        if settings.is_production:
+            for problem in settings.problems():
+                log.warning("SOZLAMA: %s", problem)
+            log.info("production: %s, baza: %s", settings.public_url or "?", settings.database_path)
         if settings.bypass_allowed:
             log.warning("DEV_TEACHER_BYPASS yoqilgan — faqat localhost uchun! Productionda ishlatmang.")
         if not settings.enroll_code:

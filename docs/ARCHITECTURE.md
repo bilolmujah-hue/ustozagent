@@ -197,3 +197,12 @@ Ustoz REST so'rovlari `X-Telegram-Init-Data` headeri bilan.
 * **CI:** `.github/workflows/tests.yml` (push/PR: pytest + e2e, Linux va Windows, installer skriptlari sintaksisi
   va `-DryRun`), `.github/workflows/release.yml` (`v*` tag: build_info ← `AGENT_SERVER_URL` + versiya,
   PyInstaller, `--selftest`, zip + SHA256 → GitHub Releases).
+
+## 10. Deploy (8-bosqich)
+
+* `Dockerfile` (python:3.12-slim): faqat `server/ shared/ panel/`; `uvicorn --port ${PORT:-8080} --workers 1`.
+* `railway.json`: Dockerfile builder, `numReplicas: 1`, healthcheck `/health` (SQLite `SELECT 1`, xato → 503),
+  `ON_FAILURE` restart, `watchPatterns` — agent/hujjat o'zgarsa server qayta deploy qilinmaydi.
+* Production = `RAILWAY_ENVIRONMENT*` env bor yoki `PUBLIC_URL` localhost emas → DEV bypass majburan o'chiq,
+  IP `X-Forwarded-For` dan. Ishga tushishda `Settings.problems()` yetishmayotgan sozlamalarni logga yozadi
+  (BOT_TOKEN, TEACHER_IDS, https PUBLIC_URL, ENROLL_CODE uzunligi, Volume va DATABASE_PATH).

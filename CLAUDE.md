@@ -22,6 +22,7 @@ Har sessiya boshida avval `docs/SPEC.md` (to'liq topshiriq) va `docs/ARCHITECTUR
 - O'rnatuvchi: `installer/windows/install.bat` / `uninstall.bat` (admin; `install.ps1 -DryRun` tizimga tegmaydi)
 - Release: `git tag vX.Y.Z && git push origin vX.Y.Z` → GitHub Actions `.exe` + zip ni Releases ga qo'yadi
 - Real notebook sinovi (LAN): `tools/run_test_server.bat` + `docs/TEST_STAGE5.md`
+- Server deploy: `Dockerfile` + `railway.json` (Railway, Volume `/data`), yo'riqnoma `docs/RAILWAY.md`
 - Muhit: lokal Python 32-bit; psutil faqat binary wheel (`--only-binary :all:`), VC++ build tools yo'q.
 
 ## Qat'iy qoidalar

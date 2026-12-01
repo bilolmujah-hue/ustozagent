@@ -55,6 +55,26 @@ class Settings:
         """Railway ortida haqiqiy IP X-Forwarded-For da."""
         return self.is_production
 
+    def problems(self, env: dict[str, str] | None = None) -> list[str]:
+        """Productionda noto'g'ri/yetishmayotgan sozlamalar (logga ogohlantirish sifatida)."""
+        env = dict(os.environ if env is None else env)
+        out = []
+        if not self.bot_token:
+            out.append("BOT_TOKEN bo'sh — Telegram bot ishlamaydi")
+        if not self.teacher_ids:
+            out.append("TEACHER_IDS bo'sh — hech kim panelga kira olmaydi")
+        if not self.public_url.startswith("https://"):
+            out.append("PUBLIC_URL https:// bilan boshlanmaydi — Telegram Web App tugmasi chiqmaydi")
+        if not self.enroll_code or len(self.enroll_code) < 8:
+            out.append("ENROLL_CODE bo'sh yoki juda qisqa (kamida 8 belgi tavsiya etiladi)")
+        volume = env.get("RAILWAY_VOLUME_MOUNT_PATH", "").rstrip("/")
+        if "RAILWAY_ENVIRONMENT" in env or "RAILWAY_ENVIRONMENT_NAME" in env:
+            if not volume:
+                out.append("Railway Volume ulanmagan — baza har deployda o'chib ketadi")
+            elif not os.path.abspath(self.database_path).startswith(volume + "/")                     and not self.database_path.startswith(volume + "/"):
+                out.append(f"DATABASE_PATH ({self.database_path}) Volume ({volume}) ichida emas")
+        return out
+
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "Settings":
         env = dict(os.environ if env is None else env)
