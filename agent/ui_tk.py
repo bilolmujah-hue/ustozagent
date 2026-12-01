@@ -273,7 +273,7 @@ class TkUI:
         ttk.Label(body, text="Ism familiya yoki notebook raqami").pack(anchor="w")
         name_entry = ttk.Entry(body, textvariable=name_var, width=42)
         name_entry.pack(fill="x", pady=(0, 8))
-        ttk.Label(body, text="Ro'yxatdan o'tish kodi (ustozdan)").pack(anchor="w")
+        ttk.Label(body, text="Ro'yxatdan o'tish kodi (ixtiyoriy — bo'sh bo'lsa ustoz tasdiqlaydi)").pack(anchor="w")
         ttk.Entry(body, textvariable=code_var, width=42, show="•").pack(fill="x", pady=(0, 12))
         status = ttk.Label(body, text="", foreground="#c62828", wraplength=360)
         status.pack(anchor="w")
@@ -281,9 +281,19 @@ class TkUI:
         button.pack(anchor="e", pady=(8, 0))
 
         def done_ok(result: dict, srv: str) -> None:
-            win.destroy()
-            self.enroll_window = None
             on_success(result, srv)
+            if result.get("status") == "pending":
+                # so'rov ustozga ketdi: xabarni ko'rsatib, oynani o'zi yopamiz
+                for w in body.winfo_children():
+                    w.destroy()
+                ttk.Label(body, text="✅ So'rov yuborildi", font=("Segoe UI", 14, "bold")).pack(anchor="w")
+                ttk.Label(body, text=("Ustoz tasdiqlagach dastur o'zi ishlaydi.\n"
+                                      "Bu oynani yopishingiz mumkin."), foreground="#555").pack(anchor="w", pady=(6, 0))
+                win.protocol("WM_DELETE_WINDOW", win.destroy)
+                win.after(6000, lambda: win.winfo_exists() and win.destroy())
+            else:
+                win.destroy()
+            self.enroll_window = None
 
         def done_err(text: str) -> None:
             status.configure(text=text)
@@ -291,8 +301,8 @@ class TkUI:
 
         def go(*_):
             srv, name, code = server_var.get().strip(), name_var.get().strip(), code_var.get().strip()
-            if not name or not code or (ask_server and not srv):
-                status.configure(text="Barcha maydonlarni to'ldiring")
+            if not name or (ask_server and not srv):
+                status.configure(text="Ism-familiyangizni yozing")
                 return
             button.state(["disabled"])
             status.configure(text="Tekshirilmoqda...", foreground="#555")

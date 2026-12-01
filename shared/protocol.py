@@ -34,6 +34,7 @@ RECONNECT_S = 5.0
 
 # WebSocket yopilish kodlari
 CLOSE_AUTH = 4401
+CLOSE_REJECTED = 4403  # ustoz ro'yxatdan o'tish so'rovini rad etdi
 CLOSE_TIMEOUT = 4408
 CLOSE_REPLACED = 4409
 CLOSE_RATE = 4429

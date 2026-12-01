@@ -17,7 +17,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from shared.protocol import (
-    BIG_INTERVAL, BIG_QUALITY, BIG_WIDTH, CLOSE_AUTH, CLOSE_RATE, CLOSE_REPLACED, FORCE_REFRESH_S,
+    BIG_INTERVAL, BIG_QUALITY, BIG_WIDTH, CLOSE_AUTH, CLOSE_RATE, CLOSE_REJECTED, CLOSE_REPLACED, FORCE_REFRESH_S,
     HEARTBEAT_S, KIND_BIG, KIND_THUMB, MAX_FRAME_BYTES, MODE_BIG, MODE_IDLE, MODE_THUMB, MODES,
     RECONNECT_S, THUMB_INTERVAL, THUMB_QUALITY, THUMB_WIDTH, pack_frame,
 )
@@ -39,7 +39,11 @@ KIND_PARAMS = {
 
 
 class AuthFailed(Exception):
-    """Token yaroqsiz yoki qurilma o'chirilgan (revoke)."""
+    """Token yaroqsiz, qurilma o'chirilgan (revoke) yoki ustoz so'rovni rad etgan."""
+
+    def __init__(self, reason: str = "revoked"):
+        super().__init__(reason)
+        self.reason = reason  # "revoked" | "rejected"
 
 
 class Platform(Protocol):
@@ -50,7 +54,7 @@ class Platform(Protocol):
     def set_lesson(self, active: bool) -> None: ...
     def set_connected(self, connected: bool) -> None: ...
     def set_name(self, name: str) -> None: ...
-    def on_auth_failed(self) -> None: ...
+    def on_auth_failed(self, reason: str = "revoked") -> None: ...
 
     # Ixtiyoriy (ilova nazorati, ishchi oqimda chaqiriladi):
     #   foreground() -> (sarlavha, jarayon) | None
@@ -71,6 +75,7 @@ class AgentClient:
         self.locked = False
         self.policy: dict = {"mode": "blocklist", "blocklist": [], "whitelist": []}
         self.connected = False
+        self.pending = False  # ustoz tasdig'ini kutmoqda — dars/lock/rejim buyruqlari qabul qilinmaydi
         self.disconnected_since: float | None = clock()
         self.frames_sent = 0
         self.alerts_sent = 0
@@ -92,11 +97,11 @@ class AgentClient:
                 delay = RECONNECT_S
                 try:
                     code = await self._session()
-                except AuthFailed:
-                    log.warning("auth rad etildi — qurilma qayta ro'yxatdan o'tishi kerak")
+                except AuthFailed as e:
+                    log.warning("auth rad etildi (%s) — qurilma qayta ro'yxatdan o'tishi kerak", e.reason)
                     self._on_disconnected()
                     self._set_lesson(False)
-                    self.platform.on_auth_failed()
+                    self.platform.on_auth_failed(e.reason)
                     return
                 except ConnectionClosed as e:
                     code = e.rcvd.code if e.rcvd else None
@@ -139,6 +144,8 @@ class AgentClient:
             except ConnectionClosed as e:
                 if e.rcvd and e.rcvd.code == CLOSE_AUTH:
                     raise AuthFailed() from e
+                if e.rcvd and e.rcvd.code == CLOSE_REJECTED:
+                    raise AuthFailed("rejected") from e
                 raise
             if first.get("type") != "welcome":
                 raise ConnectionError(f"kutilmagan javob: {first.get('type')}")
@@ -161,6 +168,8 @@ class AgentClient:
                 self._ws = None
         if ws.close_code == CLOSE_AUTH:
             raise AuthFailed()
+        if ws.close_code == CLOSE_REJECTED:
+            raise AuthFailed("rejected")
         return ws.close_code
 
     def _on_disconnected(self) -> None:
@@ -173,6 +182,11 @@ class AgentClient:
     def _apply_welcome(self, msg: dict) -> None:
         if msg.get("name"):
             self.platform.set_name(msg["name"])
+        self.pending = bool(msg.get("pending"))
+        if self.pending:
+            log.info("ustoz tasdig'i kutilmoqda")
+            self._set_lesson(False)
+            return
         self._apply_policy(msg.get("policy") or {})
         self._apply_lesson(msg.get("lesson") or {})
         self._set_mode(msg.get("mode", MODE_IDLE))
@@ -187,6 +201,12 @@ class AgentClient:
             except ValueError:
                 continue
             kind = msg.get("type")
+            if kind == "approved":
+                log.info("ustoz qabul qildi")
+                self._apply_welcome(msg)
+                continue
+            if self.pending:
+                continue  # tasdiqlanmaguncha hech qanday buyruq bajarilmaydi
             if kind == "lesson":
                 self._apply_lesson(msg)
             elif kind == "mode":

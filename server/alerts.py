@@ -25,6 +25,7 @@ def pretty_label(match: str) -> str:
 class Notifier(Protocol):
     async def alert(self, text: str, device_id: int | None) -> None: ...
     async def info(self, text: str) -> None: ...
+    # ixtiyoriy: async def enroll_request(self, device_id, name, platform, hm) -> None
 
 
 class LogNotifier:
@@ -35,6 +36,9 @@ class LogNotifier:
 
     async def info(self, text: str) -> None:
         log.info("[INFO] %s", text)
+
+    async def enroll_request(self, device_id: int, name: str, platform: str, hm: str) -> None:
+        log.info("[ENROLL] %s ulanmoqchi (#%s) — panelda qabul qiling", name, device_id)
 
 
 class AlertManager:

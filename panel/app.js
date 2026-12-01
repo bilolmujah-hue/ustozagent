@@ -10,7 +10,7 @@
   const KIND_THUMB = 1, KIND_BIG = 2;
 
   const $ = (id) => document.getElementById(id);
-  const state = { lesson: { active: false }, devices: [], policy: { mode: "blocklist", blocklist: [], whitelist: [] }, serverOffset: 0 };
+  const state = { lesson: { active: false }, devices: [], pending: [], policy: { mode: "blocklist", blocklist: [], whitelist: [] }, serverOffset: 0 };
   const cards = new Map();      // device_id -> {root, img, ph, name, dot, btn, lockIcon}
   const thumbUrls = new Map();  // device_id -> objectURL
   let bigUrl = null;
@@ -83,6 +83,7 @@
       case "state":
         $("conn-banner").classList.add("hidden");
         state.lesson = msg.lesson; state.devices = msg.devices; state.policy = msg.policy;
+        state.pending = msg.pending || [];
         state.serverOffset = msg.server_time - Date.now() / 1000;
         if (viewing !== null && !deviceById(viewing)) closeViewer(false);
         render();
@@ -93,7 +94,7 @@
       case "event":
         events.push(msg.item); if (events.length > 50) events.shift();
         if ($("feed").classList.contains("hidden") && msg.item.kind !== "lesson") { unseen++; }
-        if (msg.item.kind === "alert" || msg.item.kind === "offline") { haptic("medium"); toast(msg.item.text); }
+        if (["alert", "offline", "pending"].includes(msg.item.kind)) { haptic("medium"); toast(msg.item.text); }
         renderFeed();
         break;
       case "frames_clear": clearThumbs(); render(); break;
@@ -140,8 +141,32 @@
     lb.textContent = active ? "⏹ Dars tugatish" : "▶ Dars boshlash";
     lb.classList.toggle("primary", !active); lb.classList.toggle("stop", active);
     $("btn-lock-all").disabled = !active; $("btn-unlock-all").disabled = !active;
-    $("empty").classList.toggle("hidden", devs.length > 0);
+    $("empty").classList.toggle("hidden", devs.length > 0 || state.pending.length > 0);
+    renderPending();
     renderGrid(); renderViewer(); renderTimer(); renderStudents(); renderPolicy();
+  }
+
+  // ------------------------------------------------------------ kutilayotganlar (ustoz tasdig'i)
+  function renderPending() {
+    const box = $("pending"), ul = $("pending-list");
+    box.classList.toggle("hidden", state.pending.length === 0);
+    $("pending-count").textContent = state.pending.length;
+    ul.replaceChildren();
+    for (const p of state.pending) {
+      const li = document.createElement("li");
+      const dot = document.createElement("i"); dot.className = "dot " + (p.online ? "on" : "off");
+      const name = document.createElement("span"); name.className = "pending-name"; name.textContent = p.name;
+      const meta = document.createElement("span"); meta.className = "muted small";
+      meta.textContent = (p.platform === "mac" ? "Mac" : p.platform === "sim" ? "sim" : "Windows") + " · " + hm(p.created_at);
+      const ok = document.createElement("button"); ok.className = "btn primary"; ok.textContent = "✅ Qabul";
+      ok.addEventListener("click", () => { haptic("light"); send({ type: "approve", device_id: p.id }); });
+      const no = document.createElement("button"); no.className = "btn"; no.textContent = "❌ Rad";
+      no.addEventListener("click", async () => {
+        if (await confirmBox(`"${p.name}" so'rovini rad etasizmi?`)) send({ type: "reject", device_id: p.id });
+      });
+      const info = document.createElement("div"); info.className = "pending-info"; info.append(dot, name, meta);
+      li.append(info, ok, no); ul.appendChild(li);
+    }
   }
 
   function makeCard(d) {
@@ -282,14 +307,17 @@
     closeSheets(); $(id).classList.remove("hidden");
     if (id === "feed") { unseen = 0; renderFeed(); }
     if (id === "settings") { draftPolicy = null; renderPolicy(); renderStudents(true); }
+    if (id === "invite") loadInvite();
     if (tg && tg.BackButton) tg.BackButton.show();
   }
   function closeSheets() {
-    $("feed").classList.add("hidden"); $("settings").classList.add("hidden");
+    $("feed").classList.add("hidden"); $("settings").classList.add("hidden"); $("invite").classList.add("hidden");
     if (tg && tg.BackButton && viewing === null) tg.BackButton.hide();
   }
   $("btn-feed").addEventListener("click", () => openSheet("feed"));
   $("btn-settings").addEventListener("click", () => openSheet("settings"));
+  $("btn-invite").addEventListener("click", () => openSheet("invite"));
+  $("btn-invite-empty").addEventListener("click", () => openSheet("invite"));
   document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeSheets));
   document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
     document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
@@ -369,6 +397,32 @@
       li.append(dot, input, save, del); ul.appendChild(li);
     }
   }
+
+  // ------------------------------------------------------------ o'quvchi qo'shish (havola + QR)
+  let invite = null;
+  async function loadInvite() {
+    $("invite-status").textContent = "Yuklanmoqda…";
+    try {
+      invite = await api("GET", "/api/invite");
+      $("invite-qr").src = invite.qr;
+      const a = $("invite-url"); a.href = invite.url; a.textContent = invite.url;
+      $("invite-text").value = invite.text;
+      $("invite-status").textContent = invite.ready ? `Dastur versiyasi: ${invite.version}`
+        : (!invite.configured ? "⚠️ Serverda GITHUB_TOKEN yo'q — havola hozircha fayl bermaydi."
+          : "⚠️ Dastur fayli hali tayyor emas" + (invite.error ? ` (${invite.error})` : ""));
+    } catch (e) { $("invite-status").textContent = e.message; }
+  }
+  $("invite-copy").addEventListener("click", async () => {
+    const text = $("invite-text").value; if (!text) return;
+    try { await navigator.clipboard.writeText(text); }
+    catch (_) { $("invite-text").select(); document.execCommand("copy"); }
+    toast("Nusxalandi — guruhga yuboring");
+  });
+  $("invite-share").addEventListener("click", () => {
+    if (!invite) return;
+    const link = "https://t.me/share/url?url=" + encodeURIComponent(invite.url) + "&text=" + encodeURIComponent(invite.text);
+    if (tg && tg.openTelegramLink) tg.openTelegramLink(link); else window.open(link, "_blank");
+  });
 
   // ------------------------------------------------------------ start
   window.addEventListener("beforeunload", () => { if (viewing !== null) send({ type: "view", device_id: null }); });

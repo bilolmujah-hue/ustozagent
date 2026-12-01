@@ -69,7 +69,7 @@ def main() -> int:
     # frozen: stop.flag .exe yonida; dev: config.json yonida
     stop_flag = args.exe.resolve().parent / "stop.flag" if args.exe else tmp / "stop.flag"
     stop_flag.unlink(missing_ok=True)
-    cmd = ([str(args.exe.resolve()), "--config", str(cfg)] if args.exe
+    cmd = ([str(args.exe.resolve()), "--portable", "--config", str(cfg)] if args.exe
            else [sys.executable, "-m", "agent", "--watchdog", "--config", str(cfg)])
     flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     subprocess.Popen(cmd, cwd=ROOT, creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

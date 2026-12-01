@@ -82,8 +82,8 @@ class SimPlatform:
     def background(self) -> tuple[list[str], list[str]]:
         return list(self.bg_processes), []
 
-    def on_auth_failed(self) -> None:
-        self.auth_failed = True
+    def on_auth_failed(self, reason: str = "revoked") -> None:
+        self.auth_failed = reason
         logging.warning("[%s] auth rad etildi", self.name)
 
 
@@ -104,6 +104,7 @@ def save_creds(server: str, creds: list[dict]) -> None:
 
 
 def ensure_enrolled(server: str, code: str, count: int, persist: bool = True) -> list[dict]:
+    """code berilsa — darhol qabul; bo'sh bo'lsa — ustoz tasdig'ini kutadi."""
     creds = load_creds(server) if persist else []
     while len(creds) < count:
         i = len(creds)

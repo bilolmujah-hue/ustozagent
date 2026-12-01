@@ -16,6 +16,7 @@ from .alerts import LogNotifier, Notifier
 from .auth import FailedAuthTracker
 from .config import Settings
 from .db import Database
+from .download import AgentDownloads
 from .hub import Hub
 from .ws import agent_ws, teacher_ws
 
@@ -25,12 +26,15 @@ PANEL_DIR = Path(__file__).resolve().parent.parent / "panel"
 TICK_S = 2.0
 
 
-async def _tick_loop(hub: Hub, tracker: FailedAuthTracker) -> None:
+async def _tick_loop(hub: Hub, tracker: FailedAuthTracker, app_state=None) -> None:
     while True:
         await asyncio.sleep(TICK_S)
         try:
             await hub.tick()
             tracker.cleanup()
+            for extra in (getattr(app_state, "enroll_limiter", None), getattr(app_state, "download_limiter", None)):
+                if extra:
+                    extra.cleanup()
         except Exception:
             log.exception("tick xatosi")
 
@@ -59,6 +63,12 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
         await hub.load()
         tracker = FailedAuthTracker()
         app.state.settings, app.state.hub, app.state.db, app.state.auth_tracker = settings, hub, db, tracker
+        # kodsiz (tasdiq kutadigan) ro'yxatdan o'tish: IP bo'yicha 10 daqiqada 40 ta (sinf bitta NAT ortida)
+        app.state.enroll_limiter = FailedAuthTracker(limit=40, window=600, ban_for=600)
+        app.state.download_limiter = FailedAuthTracker(limit=60, window=3600, ban_for=1800)
+        cache_dir = Path(settings.database_path).resolve().parent / "agent" \
+            if settings.database_path != ":memory:" else Path("data") / "agent"
+        app.state.downloads = AgentDownloads(settings, cache_dir)
         if settings.is_production:
             for problem in settings.problems():
                 log.warning("SOZLAMA: %s", problem)
@@ -70,7 +80,7 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
         if runner:
             runner.attach(hub)
             await runner.start()
-        ticker = asyncio.create_task(_tick_loop(hub, tracker))
+        ticker = asyncio.create_task(_tick_loop(hub, tracker, app.state))
         try:
             yield
         finally:

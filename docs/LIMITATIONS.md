@@ -1,29 +1,66 @@
-# Ma'lum cheklovlar
-
-> 10-bosqichda to'ldiriladi. Hozircha 5–7-bosqichlarda aniqlanganlar.
+# Ma'lum cheklovlar va takomillashtirish takliflari
 
 ## Bloklash
-- **Ctrl+Alt+Del** ni oddiy dastur bloklay olmaydi (Windows xavfsizlik ketma-ketligi). Undan Task Manager ochilishi
-  mumkin, lekin bloklash oynasi doim tepada qoladi va fokusni qaytarib oladi.
-- Administrator huquqli o'quvchi agentni butunlay o'chira oladi. O'quvchilarga **oddiy (standart) hisob** bering.
+- **Ctrl+Alt+Del** ni oddiy dastur bloklay olmaydi (Windows xavfsizlik ketma-ketligi). Undan Task Manager, foydalanuvchini
+  almashtirish yoki chiqish mumkin. Bloklash oynasi doim tepada qoladi va fokusni qaytarib oladi, lekin Task Manager
+  orqali agentni o'ldirish mumkin (watchdog 1–3 s da tiklaydi va qayta bloklaydi).
+- Agent server bilan aloqa **10 daqiqadan ko'p** uzilsa o'zini ochadi (o'quvchi abadiy qulflanib qolmasligi uchun).
+  O'quvchi Wi-Fi ni o'chirib 10 daqiqa kutsa — ochiladi; dars vaqtida ustozga "aloqa uzildi" xabari baribir boradi.
+- UAC oynalari va "Secure Desktop" ustiga bloklash oynasi chiqa olmaydi.
 
-## Watchdog va autostart
-- Agent o'quvchi huquqi bilan ishlaydi, shuning uchun o'quvchi ikkala jarayonni bir vaqtda o'ldira oladi
-  (`taskkill /f /im SinfNazorat.exe`). Bunda: Task Scheduler 5 daqiqada qayta ishga tushiradi, dars vaqtida esa
-  30 soniyadan keyin ustozga "⚠️ … agent o'chdi / aloqa uzildi" xabari keladi.
-- `C:\ProgramData\SinfNazorat\config.json` ni o'quvchi o'chira oladi (agent unga yozishi kerak). O'chirilsa agent
-  ro'yxatdan o'tish oynasini ko'rsatadi va kodsiz ulanmaydi — panelda qurilma offline bo'ladi.
-- Agent faqat foydalanuvchi tizimga kirganda ishlaydi (Windows xizmati emas) — ekranni ko'rish uchun shunday bo'lishi shart.
+## O'rnatish va barqarorlik
+- **Admin huquqli o'quvchi** agentni butunlay o'chira oladi (har ikkala usulda). O'quvchilarga standart hisob bering.
+- **A usuli (o'quvchi o'zi o'rnatgan):** hamma narsa o'quvchi papkasida (`%LOCALAPPDATA%`) — u autostartni (`HKCU\…\Run`)
+  o'chira oladi, `stop.flag` yarata oladi yoki faylni o'chira oladi. Bu usul **ishonchga asoslangan**; himoya —
+  dars vaqtida agent 30 soniya uzilsa ustozga xabar keladi va qurilma panelda "offline" bo'ladi.
+  Qat'iy nazorat kerak bo'lsa — B usuli (administrator, Program Files + Task Scheduler).
+- A usulida autostart faqat o'rnatgan foydalanuvchi uchun; notebookda boshqa hisob bo'lsa — u ham o'rnatishi kerak.
+  Ikkala jarayon bir vaqtda o'ldirilsa (`taskkill /f /im SinfNazorat.exe`), A usulida keyingi kirishgacha qaytmaydi,
+  B usulida Task Scheduler 5 daqiqada qaytaradi.
+- B usulida `C:\ProgramData\SinfNazorat\config.json` ni o'quvchi o'chira oladi (agent unga yozishi kerak). O'chirilsa agent
+  ro'yxatdan o'tish oynasini ko'rsatadi; qayta so'rov ustoz tasdig'isiz o'tmaydi.
+- Agent Windows xizmati emas — faqat foydalanuvchi tizimga kirganda ishlaydi (ekranni ko'rish uchun shunday bo'lishi shart).
+- Server bitta instance (jonli holat xotirada). Redeploy paytida bir necha soniya uzilish bo'ladi; dars va bloklashlar
+  tiklanadi, oxirgi thumbnaillar esa (diskka yozilmagani uchun) yo'qoladi va keyingi kadr bilan qaytadi.
+
+## Ustoz tasdig'i
+- Havola ochiq (`/download`) — `.exe` ni istalgan odam yuklab olishi va so'rov yuborishi mumkin. Himoya: so'rov ustoz
+  qabul qilmaguncha hech narsa olmaydi va yubormaydi; bir vaqtda ≤40 ta kutilayotgan so'rov, IP bo'yicha 10 daqiqada
+  ≤40 ta, 24 soatda tasdiqlanmasa o'chadi. Begona ism ko'rsangiz — ❌ Rad.
+- Ism o'quvchi tomonidan yoziladi; noto'g'ri bo'lsa ⚙️ → O'quvchilar da tuzating.
+- Sinf bitta NAT IP ortida: kimdir `ENROLL_CODE` ni 20 marta noto'g'ri tersa, shu IP dan yangi ro'yxatdan o'tish (kodli ham, kodsiz ham)
+  10 daqiqaga bloklanadi (allaqachon ulangan agentlar va ustoz paneli ishlayveradi).
 
 ## Ilova nazorati
-- Brauzerdagi saytlar faqat **oyna sarlavhasi** (faol tab nomi) orqali aniqlanadi. Fondagi tabdagi YouTube ko'rinmaydi.
-- Qisqa so'zlar (`vk`, `.io`) faqat alohida so'z sifatida mos keladi; sarlavhasida sayt nomi bo'lmagan o'yinlar aniqlanmaydi.
-- Jarayon nomini o'zgartirib (masalan, `roblox.exe` → `calc.exe`) blocklistni chetlab o'tish mumkin, lekin sarlavha baribir tekshiriladi.
+- Brauzerdagi saytlar faqat **oyna sarlavhasi** (faol tab nomi) orqali aniqlanadi. Fondagi tabdagi YouTube ko'rinmaydi,
+  sarlavhasida sayt nomi bo'lmagan o'yinlar aniqlanmaydi.
+- Qisqa so'zlar (`vk`, `.io`) faqat alohida so'z sifatida mos keladi.
+- Jarayon nomini o'zgartirib (masalan, `roblox.exe` → `calc.exe`) jarayon tekshiruvini chetlab o'tish mumkin; sarlavha baribir tekshiriladi.
 - Whitelist rejimida fon jarayonlari tekshirilmaydi (faqat faol oyna).
 
-## Tarmoq
-- VPN/proksi yoki maktab firewall i WebSocket (WSS) ni bloklasa agent ulanmaydi.
+## Ekran
+- DRM himoyalangan video (Netflix va h.k.) kadrda qora bo'lishi mumkin.
+- Trafik: thumb ~15–30 KB / 2.5 s, faqat ekran o'zgarganda (22 notebook ≈ 0.1–0.3 MB/s); big ~60–150 KB / 0.7 s
+  faqat ochilgan bitta notebookdan. Sekin internetda panel kechikadi (eski kadrlar tashlanadi).
 
-## Antivirus
-- PyInstaller bilan yig'ilgan, imzosiz `.exe` ni ba'zi antiviruslar shubhali deb topadi va SmartScreen ogohlantiradi.
-  Yechim: istisnoga qo'shish; uzoq muddatda — kod imzolash sertifikati.
+## Tarmoq
+- VPN/proksi yoki maktab firewall i WebSocket (WSS, 443) ni bloklasa agent ulanmaydi.
+
+## Antivirus va imzo
+- PyInstaller bilan yig'ilgan, imzosiz `.exe` ni ba'zi antiviruslar shubhali deb topadi; SmartScreen va brauzer
+  "kam yuklanadigan fayl" deb ogohlantiradi. Yechim: istisno; uzoq muddatda — kod imzolash sertifikati.
+
+## Mac
+- Mac agent (9-bosqich) hali yo'q.
+
+---
+
+## Takomillashtirish takliflari
+1. **Kod imzolash** (OV/EV sertifikat yoki Azure Trusted Signing) — SmartScreen va antivirus ogohlantirishlarini kamaytiradi.
+2. **Mac agent** (9-bosqich): `screencapture`/`mss`, LaunchAgent, Screen Recording/Accessibility ruxsatlari.
+3. **Sinflar/guruhlar**: bir nechta sinf, har ustozga o'z qurilmalari, jadval bo'yicha avtomatik dars boshlash.
+4. **Brauzer kengaytmasi** — URL bo'yicha aniq aniqlash (fondagi tablar ham), faqat dars vaqtida.
+5. **Windows xizmati + foydalanuvchi sessiya yordamchisi** — B usulida agentni oddiy foydalanuvchi o'ldira olmasligi uchun.
+6. **Ustozdan o'quvchiga xabar** ("Diqqat, doskaga qarang") va ekranni hammaga namoyish qilish.
+7. **Dars hisobotlari** — alertlar statistikasi (kadrlarsiz), CSV eksport.
+8. **Qurilmani ism + sinf bo'yicha guruhlash** va panelda qidiruv.

@@ -11,14 +11,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from shared.protocol import (
-    CLOSE_AUTH, CLOSE_RATE, CLOSE_REPLACED, CLOSE_TIMEOUT, KIND_THUMB, MAX_FRAME_BYTES,
+    CLOSE_AUTH, CLOSE_RATE, CLOSE_REJECTED, CLOSE_REPLACED, CLOSE_TIMEOUT, KIND_THUMB, MAX_FRAME_BYTES,
     MODE_BIG, MODE_IDLE, MODE_THUMB, OFFLINE_AFTER_S, restamp, unpack_header,
 )
 
 from .alerts import AlertManager, LogNotifier, Notifier, pretty_label
 from .auth import Teacher, token_matches
 from .config import Settings
-from .db import DEFAULT_POLICY, Database
+from .db import DEFAULT_POLICY, STATUS_APPROVED, STATUS_PENDING, Database
 from .peers import Peer
 from .ratelimit import TokenBucket
 
@@ -28,12 +28,15 @@ TEACHER_TIMEOUT_S = 60.0
 MAX_RATE_VIOLATIONS = 200
 POLICY_MAX_ITEMS = 200
 POLICY_ITEM_MAX_LEN = 64
+MAX_PENDING = 40                 # bir vaqtda kutilayotgan so'rovlar (spamdan himoya)
+PENDING_TTL_S = 24 * 3600        # tasdiqlanmagan so'rov 24 soatdan keyin o'chiriladi
 
 
 @dataclass
 class DeviceInfo:
     name: str
     platform: str = "windows"
+    created_at: float = 0.0
 
 
 @dataclass
@@ -45,6 +48,7 @@ class AgentSession:
     last_seen: float
     mode: str = MODE_IDLE
     reported_locked: bool | None = None
+    approved: bool = True   # False — ustoz tasdig'ini kutmoqda: hech qanday buyruq/kadr yo'q
     msg_bucket: TokenBucket = field(default_factory=lambda: TokenBucket(5, 20))
     frame_bucket: TokenBucket = field(default_factory=lambda: TokenBucket(6, 12))
 
@@ -85,8 +89,11 @@ class Hub:
         self.clock = clock
         self.notifier = notifier or LogNotifier()
         self.alerts = AlertManager(self.notifier, clock=clock)
-        self.devices: dict[int, DeviceInfo] = {}
-        self.agents: dict[int, AgentSession] = {}
+        self.devices: dict[int, DeviceInfo] = {}          # faqat tasdiqlangan qurilmalar
+        self.agents: dict[int, AgentSession] = {}          # faqat tasdiqlangan ulanishlar
+        self.pending: dict[int, DeviceInfo] = {}          # ustoz tasdig'ini kutayotgan qurilmalar
+        self.waiting: dict[int, AgentSession] = {}         # kutayotganlarning ulanishlari (faqat heartbeat)
+        self._next_cleanup = 0.0
         self.teachers: list[TeacherSession] = []
         self.locked: set[int] = set()
         self.thumbs: dict[int, bytes] = {}
@@ -99,7 +106,8 @@ class Hub:
 
     async def load(self) -> None:
         for d in await self.db.list_devices():
-            self.devices[d.id] = DeviceInfo(d.name, d.platform)
+            target = self.devices if d.status == STATUS_APPROVED else self.pending
+            target[d.id] = DeviceInfo(d.name, d.platform, d.created_at)
         self.policy = normalize_policy(await self.db.get_setting("policy", DEFAULT_POLICY))
         await self._restore_live()
 
@@ -163,12 +171,27 @@ class Hub:
         ]
         return sorted(items, key=lambda d: (d["name"].lower(), d["id"]))
 
+    def pending_list(self) -> list[dict]:
+        items = [{"id": did, "name": info.name, "platform": info.platform, "created_at": info.created_at,
+                  "online": did in self.waiting} for did, info in self.pending.items()]
+        return sorted(items, key=lambda d: d["created_at"])
+
+    def welcome_payload(self, device_id: int) -> dict:
+        s = self.agents.get(device_id)
+        return {
+            "device_id": device_id, "name": self.name_of(device_id), "pending": False,
+            "lesson": self.lesson_for_agent(),
+            "locked": self.lesson_active and device_id in self.locked,
+            "mode": s.mode if s else MODE_IDLE, "policy": self.policy,
+        }
+
     def state_message(self, teacher: Teacher | None = None) -> dict:
         msg = {
             "type": "state",
             "lesson": {"active": self.lesson_active, "started_at": self.lesson_started,
                        "ends_at": self.lesson_ends},
             "devices": self.device_list(),
+            "pending": self.pending_list(),
             "policy": self.policy,
             "server_time": self.clock(),
         }
@@ -192,13 +215,60 @@ class Hub:
         return item
 
     # ------------------------------------------------------------------ qurilmalar
-    async def enroll(self, name: str, token_hash: str, platform: str) -> int:
+    async def enroll(self, name: str, token_hash: str, platform: str, approved: bool = True) -> int:
+        """approved=False — qurilma ustoz tasdig'ini kutadi (Telegram + panel "Kutilayotganlar")."""
         name = normalize_name(name)
-        device_id = await self.db.add_device(name, token_hash, platform)
-        self.devices[device_id] = DeviceInfo(name, platform)
+        now = self.clock()
+        status = STATUS_APPROVED if approved else STATUS_PENDING
+        device_id = await self.db.add_device(name, token_hash, platform, status, created_at=now)
+        if approved:
+            self.devices[device_id] = DeviceInfo(name, platform, now)
+            self.broadcast_state()
+            await self.add_event("enroll", f"Yangi qurilma ro'yxatdan o'tdi: {name}", device_id)
+            return device_id
+        self.pending[device_id] = DeviceInfo(name, platform, now)
         self.broadcast_state()
-        await self.add_event("enroll", f"Yangi qurilma ro'yxatdan o'tdi: {name}", device_id)
+        await self.add_event("pending", f"📥 {name} ulanmoqchi ({self.hm(now)})", device_id)
+        request = getattr(self.notifier, "enroll_request", None)
+        if request:
+            self.alerts.spawn(request(device_id, name, platform, self.hm(now)))
         return device_id
+
+    def pending_full(self) -> bool:
+        return len(self.pending) >= MAX_PENDING
+
+    async def approve_device(self, device_id) -> str | None:
+        """Ustoz qabul qildi. Xato bo'lsa matn qaytaradi."""
+        info = self.pending.get(device_id) if isinstance(device_id, int) else None
+        if info is None:
+            return "So'rov topilmadi (allaqachon ko'rib chiqilgan bo'lishi mumkin)"
+        await self.db.set_status(device_id, STATUS_APPROVED)
+        self.pending.pop(device_id, None)
+        self.devices[device_id] = info
+        s = self.waiting.pop(device_id, None)
+        if s:
+            s.approved = True
+            self.agents[device_id] = s
+            if self.lesson_active:
+                self.seen_in_lesson.add(device_id)
+            s.mode = self.desired_mode(device_id)
+            s.peer.send_json({"type": "approved", **self.welcome_payload(device_id)})
+        self.broadcast_state()
+        await self.add_event("enroll", f"✅ {info.name} qabul qilindi", device_id)
+        return None
+
+    async def reject_device(self, device_id) -> str | None:
+        info = self.pending.get(device_id) if isinstance(device_id, int) else None
+        if info is None:
+            return "So'rov topilmadi (allaqachon ko'rib chiqilgan bo'lishi mumkin)"
+        await self.db.delete_device(device_id)  # token darhol yaroqsiz
+        self.pending.pop(device_id, None)
+        s = self.waiting.pop(device_id, None)
+        if s:
+            s.peer.close(CLOSE_REJECTED, "rejected")
+        self.broadcast_state()
+        await self.add_event("revoke", f"❌ {info.name} rad etildi", None)
+        return None
 
     async def rename_device(self, device_id: int, name: str) -> bool:
         name = normalize_name(name)
@@ -214,6 +284,8 @@ class Hub:
 
     async def remove_device(self, device_id: int) -> bool:
         """Revoke: qatorni o'chiramiz — token darhol yaroqsiz bo'ladi."""
+        if device_id in self.pending:
+            return await self.reject_device(device_id) is None
         if not await self.db.delete_device(device_id):
             return False
         name = self.name_of(device_id)
@@ -248,6 +320,8 @@ class Hub:
         return bool(device) and token_matches(token, device.token_hash)
 
     def agent_connected(self, device_id: int, peer: Peer, platform: str = "windows", ip: str = "?") -> AgentSession:
+        if device_id in self.pending:
+            return self._waiting_connected(device_id, peer, platform, ip)
         old = self.agents.get(device_id)
         if old:
             old.peer.close(CLOSE_REPLACED, "replaced")
@@ -259,19 +333,32 @@ class Hub:
         if self.lesson_active:
             self.seen_in_lesson.add(device_id)
         s.mode = self.desired_mode(device_id)
-        peer.send_json({
-            "type": "welcome", "device_id": device_id, "name": info.name,
-            "lesson": self.lesson_for_agent(),
-            "locked": self.lesson_active and device_id in self.locked,
-            "mode": s.mode, "policy": self.policy,
-        })
+        peer.send_json({"type": "welcome", **self.welcome_payload(device_id)})
         self.broadcast_state()
         if device_id in self.offline_notified:
             self.offline_notified.discard(device_id)
             self.alerts.spawn(self.add_event("online", f"{info.name}: qayta ulandi ({self.hm()})", device_id))
         return s
 
+    def _waiting_connected(self, device_id: int, peer: Peer, platform: str, ip: str) -> AgentSession:
+        """Tasdiqlanmagan qurilma: faqat "kutilmoqda" xabari, dars/rejim/lock/policy yuborilmaydi."""
+        old = self.waiting.get(device_id)
+        if old:
+            old.peer.close(CLOSE_REPLACED, "replaced")
+        s = AgentSession(device_id, peer, platform, ip, last_seen=self.clock(), approved=False)
+        self.waiting[device_id] = s
+        peer.send_json({"type": "welcome", "device_id": device_id, "name": self.pending[device_id].name,
+                        "pending": True, "lesson": {"active": False, "remaining_s": None},
+                        "locked": False, "mode": MODE_IDLE})
+        self.broadcast_state()
+        return s
+
     def agent_disconnected(self, s: AgentSession, at: float | None = None) -> None:
+        if not s.approved:
+            if self.waiting.get(s.device_id) is s:
+                del self.waiting[s.device_id]
+                self.broadcast_state()
+            return
         if self.agents.get(s.device_id) is not s:
             return  # allaqachon almashtirilgan yoki o'chirilgan
         del self.agents[s.device_id]
@@ -289,6 +376,8 @@ class Hub:
         kind = msg.get("type")
         if kind == "hb":
             s.peer.send_json({"type": "hb_ack", "t": self.clock()})
+        elif not s.approved:
+            return  # tasdiqlanmagan agentdan faqat heartbeat
         elif kind == "status":
             s.reported_locked = bool(msg.get("locked"))
         elif kind == "alert":
@@ -300,6 +389,8 @@ class Hub:
         s.last_seen = self.clock()
         if len(data) > MAX_FRAME_BYTES:
             return "too_big"
+        if not s.approved:
+            return "pending"
         if not self.lesson_active:
             return "no_lesson"
         hdr = unpack_header(data)
@@ -376,6 +467,10 @@ class Hub:
             err = self.set_locked(msg.get("device_id"), kind == "lock")
         elif kind in ("lock_all", "unlock_all"):
             err = self.set_locked_all(kind == "lock_all")[1]
+        elif kind == "approve":
+            err = await self.approve_device(msg.get("device_id"))
+        elif kind == "reject":
+            err = await self.reject_device(msg.get("device_id"))
         elif kind == "view":
             did = msg.get("device_id")
             ts.viewing = did if isinstance(did, int) and did in self.devices else None
@@ -477,6 +572,18 @@ class Hub:
                 log.info("agent %s heartbeat timeout", s.device_id)
                 s.peer.close(CLOSE_TIMEOUT, "heartbeat timeout")
                 self.agent_disconnected(s, at=s.last_seen)
+        for s in list(self.waiting.values()):
+            if now - s.last_seen > OFFLINE_AFTER_S:
+                s.peer.close(CLOSE_TIMEOUT, "heartbeat timeout")
+                self.agent_disconnected(s)
+        if now >= self._next_cleanup:  # 24 soatdan eski tasdiqlanmagan so'rovlar
+            self._next_cleanup = now + 600
+            for did in await self.db.delete_pending_before(now - PENDING_TTL_S):
+                self.pending.pop(did, None)
+                s = self.waiting.pop(did, None)
+                if s:
+                    s.peer.close(CLOSE_REJECTED, "expired")
+                self.broadcast_state()
         # 2) javobsiz ustoz ulanishlari
         for t in list(self.teachers):
             if now - t.last_seen > TEACHER_TIMEOUT_S:
@@ -498,7 +605,7 @@ class Hub:
         self.alerts.flush()
 
     async def shutdown(self) -> None:
-        for s in list(self.agents.values()):
+        for s in list(self.agents.values()) + list(self.waiting.values()):
             s.peer.close(1001, "server shutdown")
         for t in list(self.teachers):
             t.peer.close(1001, "server shutdown")

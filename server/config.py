@@ -36,6 +36,8 @@ class Settings:
     log_level: str = "INFO"
     dev_teacher_bypass: bool = False
     is_production: bool = False
+    github_token: str = ""                          # /download uchun (Releases dan .exe olish)
+    github_repo: str = "bilolmujah-hue/ustozagent"
 
     @property
     def tz(self) -> ZoneInfo:
@@ -65,8 +67,10 @@ class Settings:
             out.append("TEACHER_IDS bo'sh — hech kim panelga kira olmaydi")
         if not self.public_url.startswith("https://"):
             out.append("PUBLIC_URL https:// bilan boshlanmaydi — Telegram Web App tugmasi chiqmaydi")
-        if not self.enroll_code or len(self.enroll_code) < 8:
-            out.append("ENROLL_CODE bo'sh yoki juda qisqa (kamida 8 belgi tavsiya etiladi)")
+        if self.enroll_code and len(self.enroll_code) < 8:
+            out.append("ENROLL_CODE juda qisqa (kamida 8 belgi) — yoki bo'sh qoldiring (ustoz tasdig'i rejimi)")
+        if not self.github_token:
+            out.append("GITHUB_TOKEN yo'q — /download (o'quvchilar uchun .exe havolasi) ishlamaydi")
         volume = env.get("RAILWAY_VOLUME_MOUNT_PATH", "").rstrip("/")
         if "RAILWAY_ENVIRONMENT" in env or "RAILWAY_ENVIRONMENT_NAME" in env:
             if not volume:
@@ -96,4 +100,6 @@ class Settings:
             log_level=env.get("LOG_LEVEL", "INFO").upper(),
             dev_teacher_bypass=env.get("DEV_TEACHER_BYPASS", "0").strip().lower() in ("1", "true", "yes"),
             is_production=production,
+            github_token=env.get("GITHUB_TOKEN", "").strip(),
+            github_repo=env.get("GITHUB_REPO", "").strip() or "bilolmujah-hue/ustozagent",
         )

@@ -10,8 +10,9 @@ class EnrollError(Exception):
     pass
 
 
-def enroll(server: str, name: str, code: str, platform: str = "windows", timeout: float = 15) -> dict:
-    """Muvaffaqiyatli bo'lsa {"device_id", "token", "name"} qaytaradi, aks holda EnrollError."""
+def enroll(server: str, name: str, code: str = "", platform: str = "windows", timeout: float = 15) -> dict:
+    """Muvaffaqiyatli bo'lsa {"device_id", "token", "name", "status"} qaytaradi, aks holda EnrollError.
+    code bo'sh — ustoz tasdig'ini kutadi (status="pending")."""
     if not server:
         raise EnrollError("Server manzili ko'rsatilmagan")
     url = server.rstrip("/") + "/api/enroll"
@@ -22,9 +23,9 @@ def enroll(server: str, name: str, code: str, platform: str = "windows", timeout
             data = json.loads(resp.read())
     except urllib.error.HTTPError as e:
         if e.code == 403:
-            raise EnrollError("Ro'yxatdan o'tish kodi noto'g'ri") from e
+            raise EnrollError("Ro'yxatdan o'tish kodi noto'g'ri. Kodni bilmasangiz, bo'sh qoldiring") from e
         if e.code == 429:
-            raise EnrollError("Juda ko'p urinish. 10 daqiqadan keyin qayta urining") from e
+            raise EnrollError("Juda ko'p so'rov. 10 daqiqadan keyin qayta urining") from e
         if e.code == 422:
             raise EnrollError("Ism noto'g'ri kiritilgan") from e
         raise EnrollError(f"Server xatosi ({e.code})") from e

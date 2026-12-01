@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROD_ENV = {
     "RAILWAY_ENVIRONMENT": "production", "RAILWAY_VOLUME_MOUNT_PATH": "/data",
     "BOT_TOKEN": "1:x", "TEACHER_IDS": "111", "PUBLIC_URL": "https://ustozagent-production.up.railway.app",
-    "ENROLL_CODE": "uzun-tasodifiy-kod", "DATABASE_PATH": "/data/sinf.db",
+    "ENROLL_CODE": "uzun-tasodifiy-kod", "DATABASE_PATH": "/data/sinf.db", "GITHUB_TOKEN": "github_pat_x",
 }
 
 

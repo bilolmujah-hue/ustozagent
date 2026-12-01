@@ -8,12 +8,13 @@ import logging
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
-    BotCommand, BotCommandScopeChat, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup,
-    MenuButtonWebApp, Message, WebAppInfo,
+    BotCommand, BotCommandScopeChat, BufferedInputFile, CallbackQuery, InlineKeyboardButton,
+    InlineKeyboardMarkup, MenuButtonWebApp, Message, WebAppInfo,
 )
 
 from . import commands as cmd
 from .config import Settings
+from .download import download_url, invite_text, qr_png
 from .hub import Hub
 
 log = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ BOT_COMMANDS = [
     BotCommand(command="och", description="Ochish: /och ism"),
     BotCommand(command="hammasini_blokla", description="Hammasini bloklash"),
     BotCommand(command="hammasini_och", description="Hammasini ochish"),
+    BotCommand(command="havola", description="O'quvchilar uchun yuklab olish havolasi + QR"),
     BotCommand(command="start", description="Panelni ochish"),
 ]
 
@@ -67,6 +69,11 @@ class TelegramNotifier:
 
     async def info(self, text: str) -> None:
         await self._send(text)
+
+    async def enroll_request(self, device_id: int, name: str, platform: str, hm: str) -> None:
+        os_name = {"windows": "Windows", "mac": "Mac", "sim": "simulyator"}.get(platform, platform)
+        markup = _kb([[("✅ Qabul", f"approve:{device_id}"), ("❌ Rad", f"reject:{device_id}")]])
+        await self._send(f"📥 {name} ulanmoqchi ({os_name}, {hm})", markup)
 
 
 def build_router(hub: Hub, settings: Settings) -> Router:
@@ -125,6 +132,31 @@ def build_router(hub: Hub, settings: Settings) -> Router:
         with contextlib.suppress(Exception):
             await c.message.edit_reply_markup(reply_markup=None)
             await c.message.reply(text)
+
+    @router.message(Command("havola"))
+    async def invite(m: Message) -> None:
+        url = download_url(settings)
+        if not settings.public_url.startswith("http"):
+            await m.answer("PUBLIC_URL sozlanmagan.")
+            return
+        await m.answer_photo(BufferedInputFile(qr_png(url), "sinf-nazorat-qr.png"), caption=invite_text(settings))
+        if not settings.github_token:
+            await m.answer("⚠️ Serverda GITHUB_TOKEN yo'q — havola hozircha fayl bermaydi (docs/RAILWAY.md).")
+
+    @router.callback_query(F.data.regexp(r"^(approve|reject):\d+$"))
+    async def cb_enroll(c: CallbackQuery) -> None:
+        action, raw_id = c.data.split(":")
+        did = int(raw_id)
+        name = hub.pending[did].name if did in hub.pending else f"#{did}"
+        if action == "approve":
+            err = await hub.approve_device(did)
+            text = err or f"✅ {name} qabul qilindi"
+        else:
+            err = await hub.reject_device(did)
+            text = err or f"❌ {name} rad etildi"
+        await c.answer(text[:190])
+        with contextlib.suppress(Exception):
+            await c.message.edit_text(f"{c.message.text}\n→ {text}", reply_markup=None)
 
     @router.callback_query(F.data == "ign")
     async def cb_ignore(c: CallbackQuery) -> None:

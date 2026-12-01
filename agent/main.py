@@ -10,7 +10,7 @@ import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import build_info, config, watchdog
+from . import build_info, config, selfinstall, watchdog
 from .capture import ScreenGrabber
 from .client import AgentClient
 from .enroll import enroll
@@ -101,8 +101,8 @@ class DesktopPlatform:
     def set_name(self, name: str) -> None:
         self.ui.set_name(name)
 
-    def on_auth_failed(self) -> None:
-        self._on_auth_failed()
+    def on_auth_failed(self, reason: str = "revoked") -> None:
+        self._on_auth_failed(reason)
 
     def foreground(self):
         return self.apps.foreground() if self.apps else None
@@ -134,6 +134,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="kuzatuvchi jarayonni yoqish (.exe da standart yoqilgan)")
     p.add_argument("--no-watchdog", dest="watchdog", action="store_false")
     p.add_argument("--selftest", action="store_true", help="modullarni tekshirib chiqish (CI)")
+    p.add_argument("--portable", action="store_true",
+                   help="o'zini %%LOCALAPPDATA%% ga o'rnatmasdan shu joydan ishlash (test)")
+    p.add_argument("--uninstall", action="store_true", help="admin'siz o'rnatishni o'chirish")
     p.add_argument("--version", action="version", version=build_info.VERSION)
     args = p.parse_args(argv)
 
@@ -142,7 +145,8 @@ def main(argv: list[str] | None = None) -> int:
     passthrough = ((["--server", args.server] if args.server else [])
                    + (["--config", str(args.config)] if args.config else [])
                    + (["--debug"] if args.debug else [])
-                   + (["--watchdog"] if args.watchdog else []))
+                   + (["--watchdog"] if args.watchdog else [])
+                   + (["--portable"] if args.portable else []))
     if args.guard:
         setup_logging(args.debug, "guard.log")
         return watchdog.run_guard(passthrough, cfg_path, lambda: config.load(cfg_path).enrolled)
@@ -150,6 +154,16 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(args.debug)
     if args.selftest:
         return selftest()
+    if args.uninstall:
+        selfinstall.message_box(selfinstall.uninstall_user(Path(sys.executable)))
+        return 0
+    if watchdog.frozen() and sys.platform == "win32" and not args.portable:
+        try:
+            if selfinstall.handoff(Path(sys.executable), passthrough):
+                log.info("o'rnatilgan nusxaga topshirildi")
+                return 0
+        except Exception:
+            log.exception("o'z-o'zini o'rnatib bo'lmadi — shu joydan ishlaymiz")
     set_dpi_aware()
     stop_flag = watchdog.stop_flag_path(cfg_path)
     if stop_flag.exists():
@@ -193,12 +207,14 @@ def main(argv: list[str] | None = None) -> int:
         current = cfg.effective_server
         ui.show_enroll(current, ask_server=not current, submit=submit, on_success=on_success, message=message)
 
-    def on_auth_failed() -> None:  # tarmoq oqimidan
+    def on_auth_failed(reason: str = "revoked") -> None:  # tarmoq oqimidan
         try:
             config.clear_credentials(cfg_path)
         except OSError:
             pass
-        ui.call(show_enroll, "Bu qurilma ro'yxatdan o'chirilgan. Qayta ro'yxatdan o'ting.")
+        message = ("Ustoz ro'yxatdan o'tish so'rovingizni rad etdi. Ismingizni to'g'ri yozib qayta yuboring."
+                   if reason == "rejected" else "Bu qurilma ro'yxatdan o'chirilgan. Qayta ro'yxatdan o'ting.")
+        ui.call(show_enroll, message)
 
     use_watchdog = watchdog.frozen() if args.watchdog is None else args.watchdog
     if use_watchdog and sys.platform == "win32":

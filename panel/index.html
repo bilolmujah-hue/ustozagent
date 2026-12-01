@@ -16,6 +16,7 @@
       <h1>Sinf nazorat</h1>
       <span id="lesson-badge" class="badge">Dars yo'q</span>
       <span class="spacer"></span>
+      <button id="btn-invite" class="icon-btn" title="O'quvchi qo'shish" aria-label="O'quvchi qo'shish">➕</button>
       <button id="btn-feed" class="icon-btn" title="Ogohlantirishlar" aria-label="Ogohlantirishlar">
         🔔<span id="feed-count" class="dot-count hidden">0</span>
       </button>
@@ -35,9 +36,13 @@
   </header>
 
   <main>
+    <section id="pending" class="pending hidden" aria-label="Kutilayotganlar">
+      <h2>📥 Kutilayotganlar <span id="pending-count" class="badge"></span></h2>
+      <ul id="pending-list"></ul>
+    </section>
     <div id="grid" class="grid"></div>
-    <p id="empty" class="empty hidden">Hali birorta notebook ro'yxatdan o'tmagan.<br>
-      Notebookka agentni o'rnating va ro'yxatdan o'tish kodini kiriting.</p>
+    <div id="empty" class="empty hidden">Hali birorta notebook ro'yxatdan o'tmagan.<br>
+      <button id="btn-invite-empty" class="btn primary">➕ O'quvchi qo'shish</button></div>
   </main>
 
   <!-- Katta ko'rinish -->
@@ -65,6 +70,24 @@
     <div class="sheet-head"><b>Ogohlantirishlar</b><span class="spacer"></span>
       <button class="icon-btn" data-close="feed" aria-label="Yopish">✕</button></div>
     <ul id="feed-list" class="feed"></ul>
+  </aside>
+
+  <!-- O'quvchi qo'shish: havola + QR -->
+  <aside id="invite" class="sheet hidden" aria-label="O'quvchi qo'shish">
+    <div class="sheet-head"><b>O'quvchi qo'shish</b><span class="spacer"></span>
+      <button class="icon-btn" data-close="invite" aria-label="Yopish">✕</button></div>
+    <div class="invite-body">
+    <p class="muted small">O'quvchi notebookda havolani ochib, dasturni o'rnatadi va ismini yozadi.
+      So'rov shu yerda va botda chiqadi — siz qabul qilasiz.</p>
+    <div class="invite-qr"><img id="invite-qr" alt="QR kod"></div>
+    <a id="invite-url" class="invite-url" target="_blank" rel="noopener"></a>
+    <p id="invite-status" class="muted small"></p>
+    <textarea id="invite-text" class="invite-text" rows="9" readonly></textarea>
+    <div class="invite-actions">
+      <button id="invite-copy" class="btn primary">📋 Matnni nusxalash</button>
+      <button id="invite-share" class="btn">📤 Telegramda ulashish</button>
+    </div>
+    </div>
   </aside>
 
   <!-- Sozlamalar -->

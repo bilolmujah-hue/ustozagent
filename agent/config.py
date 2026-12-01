@@ -1,6 +1,7 @@
 """Agent sozlamalari: config.json (device_id, token, server_url, name).
 
-Joylashuvi: %PROGRAMDATA%\\SinfNazorat\\config.json (Windows, kompyuter uchun bitta),
+Joylashuvi: %PROGRAMDATA%\\SinfNazorat\\config.json (Windows, admin o'rnatish — kompyuter uchun bitta),
+%LOCALAPPDATA%\\SinfNazorat\\config.json (o'quvchi o'zi o'rnatgan — foydalanuvchi uchun),
 macOS: ~/Library/Application Support/SinfNazorat/config.json. SINF_CONFIG env bilan almashtirish mumkin.
 """
 from __future__ import annotations
@@ -19,6 +20,10 @@ def default_config_path() -> Path:
         return Path(os.environ["SINF_CONFIG"])
     if sys.platform == "win32":
         base = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
+        if getattr(sys, "frozen", False):
+            from .selfinstall import classify
+            if classify(Path(sys.executable)) == "user":  # admin'siz o'rnatish — foydalanuvchi papkasi
+                base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
     elif sys.platform == "darwin":
         base = Path.home() / "Library" / "Application Support"
     else:

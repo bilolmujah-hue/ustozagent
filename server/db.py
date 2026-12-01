@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS devices (
     token_hash TEXT NOT NULL,
     platform TEXT NOT NULL DEFAULT 'windows',
     created_at REAL NOT NULL,
-    last_seen REAL
+    last_seen REAL,
+    status TEXT NOT NULL DEFAULT 'approved'   -- 'pending' (ustoz tasdig'ini kutmoqda) | 'approved'
 );
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS events (
 """
 
 EVENTS_KEEP = 500
+STATUS_PENDING, STATUS_APPROVED = "pending", "approved"
 
 DEFAULT_BLOCKLIST = [
     "youtube", "roblox", "minecraft", "steam", "epic games", "tiktok", "instagram",
@@ -47,6 +49,11 @@ class Device:
     platform: str
     created_at: float
     last_seen: float | None
+    status: str = STATUS_APPROVED
+
+    @property
+    def approved(self) -> bool:
+        return self.status == STATUS_APPROVED
 
 
 class Database:
@@ -61,7 +68,16 @@ class Database:
         self.conn.row_factory = aiosqlite.Row
         await self.conn.execute("PRAGMA journal_mode=WAL")
         await self.conn.executescript(SCHEMA)
+        await self._migrate()
         await self.conn.commit()
+
+    async def _migrate(self) -> None:
+        """Eski bazalar (v1.0.0): devices.status ustuni yo'q — hammasi tasdiqlangan hisoblanadi."""
+        async with self.conn.execute("PRAGMA table_info(devices)") as cur:
+            cols = {r["name"] for r in await cur.fetchall()}
+        if "status" not in cols:
+            await self.conn.execute(
+                "ALTER TABLE devices ADD COLUMN status TEXT NOT NULL DEFAULT 'approved'")
 
     async def close(self) -> None:
         if self.conn:
@@ -69,13 +85,29 @@ class Database:
             self.conn = None
 
     # --- qurilmalar ---
-    async def add_device(self, name: str, token_hash: str, platform: str) -> int:
+    async def add_device(self, name: str, token_hash: str, platform: str,
+                         status: str = STATUS_APPROVED, created_at: float | None = None) -> int:
         cur = await self.conn.execute(
-            "INSERT INTO devices(name, token_hash, platform, created_at) VALUES (?,?,?,?)",
-            (name, token_hash, platform, time.time()),
+            "INSERT INTO devices(name, token_hash, platform, created_at, status) VALUES (?,?,?,?,?)",
+            (name, token_hash, platform, time.time() if created_at is None else created_at, status),
         )
         await self.conn.commit()
         return cur.lastrowid
+
+    async def set_status(self, device_id: int, status: str) -> bool:
+        cur = await self.conn.execute("UPDATE devices SET status=? WHERE id=?", (status, device_id))
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    async def delete_pending_before(self, ts: float) -> list[int]:
+        """Uzoq vaqt tasdiqlanmagan so'rovlarni o'chiradi."""
+        async with self.conn.execute(
+                "SELECT id FROM devices WHERE status=? AND created_at < ?", (STATUS_PENDING, ts)) as cur:
+            ids = [r["id"] for r in await cur.fetchall()]
+        if ids:
+            await self.conn.executemany("DELETE FROM devices WHERE id=?", [(i,) for i in ids])
+            await self.conn.commit()
+        return ids
 
     async def get_device(self, device_id: int) -> Device | None:
         async with self.conn.execute("SELECT * FROM devices WHERE id=?", (device_id,)) as cur:

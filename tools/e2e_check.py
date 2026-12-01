@@ -128,6 +128,36 @@ async def scenario(base: str, ws_base: str, restart_server) -> None:
     assert all(c.mode == P.MODE_THUMB for _, c in agents)
     ok("dars boshlandi: hamma agent thumb rejimida, 5 ta thumbnail keldi")
 
+    # ustoz tasdig'i: kodsiz ro'yxatdan o'tgan qurilma qabul qilinmaguncha hech narsa olmaydi
+    from agent.client import AgentClient
+    from agent.enroll import enroll
+    from tools.simulate_agents import SimPlatform
+    new = enroll(base, "Yangi O'quvchi", "", "sim")
+    bad = enroll(base, "Begona", "", "sim")
+    assert new["status"] == "pending" and bad["status"] == "pending"
+    pn, pb = SimPlatform("Yangi O'quvchi", (9, 9, 9)), SimPlatform("Begona", (9, 9, 9))
+    cn = AgentClient(base, new["device_id"], new["token"], pn, version="sim", platform_name="sim")
+    cb = AgentClient(base, bad["device_id"], bad["token"], pb, version="sim", platform_name="sim")
+    tasks += [asyncio.create_task(cn.run_forever()), asyncio.create_task(cb.run_forever())]
+    await wait_for(lambda: cn.pending and cb.pending, 8, "kutilayotgan agentlar ulanmadi")
+    await wait_for(lambda: len(t.state.get("pending", [])) == 2, 3, "panelda kutilayotganlar ko'rinmadi")
+    await t.send(type="lock_all")
+    await asyncio.sleep(2)
+    assert not pn.lesson and not pn.locked and pn.grabs == 0, "tasdiqlanmagan agent buyruq oldi"
+    assert not t.frames_since(t0, device_id=new["device_id"])
+    await t.send(type="unlock_all")
+    ok("kutilayotgan qurilma: dars/bloklash/kadr yo'q, panelda «Kutilayotganlar» da 2 ta")
+    t5 = time.monotonic()
+    await t.send(type="approve", device_id=new["device_id"])
+    await wait_for(lambda: pn.lesson and not cn.pending, 5, "qabul qilingach dars boshlanmadi")
+    await wait_for(lambda: t.frames_since(t5, P.KIND_THUMB, new["device_id"]), 8, "qabul qilingach kadr kelmadi")
+    await t.send(type="reject", device_id=bad["device_id"])
+    await wait_for(lambda: pb.auth_failed == "rejected", 5, "rad etilgan agent bilmadi")
+    assert not any(d["id"] == bad["device_id"] for d in t.state["devices"]) and not t.state["pending"]
+    cn.stop()
+    ok("✅ qabul: agent darsga qo'shildi, kadr keldi; ❌ rad: agent 4403 oldi, qayta ulanolmaydi")
+    await asyncio.sleep(0.5)
+
     # change detection: statik ekran 6 s ichida qayta yuborilmaydi, harakatlanuvchi yuboriladi
     t1 = time.monotonic()
     await asyncio.sleep(6)
@@ -214,7 +244,7 @@ async def scenario(base: str, ws_base: str, restart_server) -> None:
     agents[3][1].stop()
     await wait_for(lambda: any(e["kind"] == "offline" and e["device_id"] == ids[3] for e in t.events[n2:]),
                    40, "offline alert kelmadi")
-    ev = [e for e in t.events[n2:] if e["kind"] == "offline"][0]
+    ev = [e for e in t.events[n2:] if e["kind"] == "offline" and e["device_id"] == ids[3]][0]
     assert "agent o'chdi / aloqa uzildi" in ev["text"]
     ok(f"offline alert: «{ev['text']}»")
 
@@ -264,15 +294,27 @@ def main() -> int:
     env.pop("RAILWAY_ENVIRONMENT", None)
     servers: list[subprocess.Popen] = []
 
-    def start_server() -> None:
-        servers.append(subprocess.Popen([sys.executable, "-m", "uvicorn", "server.main:app", "--port", str(port),
-                                         "--log-level", "warning"], cwd=ROOT, env=env))
-        for _ in range(150):
-            try:
-                urllib.request.urlopen(base + "/health", timeout=1)
-                return
-            except OSError:
-                time.sleep(0.1)
+    def start_server(attempts: int = 2) -> None:
+        """Muddatga asoslangan kutish (Windowsda yopiq portga ulanish rad etilishi ~2 s oladi)."""
+        for attempt in range(1, attempts + 1):
+            proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.main:app", "--port", str(port),
+                                     "--log-level", "warning"], cwd=ROOT, env=env)
+            servers.append(proc)
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    print(f"  ! server yiqildi (kod {proc.returncode}), urinish {attempt}", flush=True)
+                    break
+                try:
+                    urllib.request.urlopen(base + "/health", timeout=1)
+                    return
+                except OSError:
+                    time.sleep(0.2)
+            else:
+                print(f"  ! server 25 s da javob bermadi, urinish {attempt}", flush=True)
+                proc.kill()
+                proc.wait(10)
+            time.sleep(2)  # port bo'shashi uchun
         raise AssertionError("server ishga tushmadi")
 
     def restart_server() -> None:
@@ -286,8 +328,8 @@ def main() -> int:
         asyncio.run(asyncio.wait_for(scenario(base, ws_base, restart_server), 240))
         print("E2E: HAMMASI O'TDI ✅", flush=True)
         return 0
-    except AssertionError as e:
-        print(f"E2E: XATO ❌ {e}", flush=True)
+    except (AssertionError, TimeoutError) as e:
+        print(f"E2E: XATO ❌ {type(e).__name__}: {e}", flush=True)
         return 1
     finally:
         for s in servers:

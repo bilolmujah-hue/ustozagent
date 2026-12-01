@@ -206,3 +206,45 @@ Ustoz REST so'rovlari `X-Telegram-Init-Data` headeri bilan.
 * Production = `RAILWAY_ENVIRONMENT*` env bor yoki `PUBLIC_URL` localhost emas → DEV bypass majburan o'chiq,
   IP `X-Forwarded-For` dan. Ishga tushishda `Settings.problems()` yetishmayotgan sozlamalarni logga yozadi
   (BOT_TOKEN, TEACHER_IDS, https PUBLIC_URL, ENROLL_CODE uzunligi, Volume va DATABASE_PATH).
+
+## 11. Ustoz tasdig'i va admin'siz o'rnatish
+
+**Ro'yxatdan o'tish.** `POST /api/enroll {name, code?}`:
+* `code` to'g'ri `ENROLL_CODE` → `status: approved` (darhol sinfga qo'shiladi);
+* `code` noto'g'ri → 403 (IP ban hisoblagichi);
+* `code` yo'q → `status: pending`. Cheklovlar: bir vaqtda ≤40 ta kutilayotgan, IP bo'yicha 10 daqiqada ≤40 so'rov,
+  24 soatda tasdiqlanmasa o'chiriladi.
+
+`devices.status` (`pending`/`approved`; eski bazalarga `ALTER TABLE` bilan qo'shiladi — hammasi `approved`).
+Hub ularni alohida saqlaydi: `devices`/`agents` — faqat tasdiqlanganlar (barcha buyruq, rejim, policy, kadr
+marshruti shular bo'yicha), `pending`/`waiting` — kutayotganlar. Shuning uchun tasdiqlanmagan agentga hech qanday
+buyruq yetib bormaydi va undan faqat heartbeat qabul qilinadi (kadr → `"pending"`, alert → e'tiborsiz).
+
+| Yo'nalish | `type` | Maydonlar | Ma'nosi |
+|---|---|---|---|
+| S→A | `welcome` | `pending: true`, `name` | Tasdiqlanmagan: dars/lock/rejim/policy yo'q |
+| S→A | `approved` | `welcome` bilan bir xil | Ustoz qabul qildi — agent to'liq ishlay boshlaydi |
+| — | yopilish `4403` | | Ustoz rad etdi (qator o'chirildi, token yaroqsiz) |
+| S→T | `state.pending[]` | `id,name,platform,created_at,online` | Panel "Kutilayotganlar" |
+| T→S | `approve` / `reject` | `device_id` | Qabul / rad |
+
+Telegram: `📥 Ism ulanmoqchi (Windows, 10:42)` + `[✅ Qabul] [❌ Rad]` (`approve:<id>` / `reject:<id>`).
+REST: `POST /api/devices/{id}/approve`, rad = `DELETE /api/devices/{id}`.
+
+**Yuklab olish.** `GET /download` (ochiq; `/d` → redirect): server `GITHUB_TOKEN` bilan
+`/repos/{repo}/releases/latest` → `SinfNazorat.exe` asset → `DATABASE_PATH/../agent/SinfNazorat-<tag>.exe`
+(Volume) ga keshlaydi; 10 daqiqada bir marta tekshiradi, GitHub ishlamasa keshdagisini beradi. IP bo'yicha soatiga
+60 ta. `GET /download/qr.png` — havola QR kodi (segno). `GET /api/invite` (ustoz) — havola, QR, guruhga yuborish
+matni, versiya. Bot `/havola` — QR rasm + o'sha matn (caption).
+Muqobillar rad etildi: public repo/Releases (kodni ochish kerak), panel orqali qo'lda yuklash (har release da
+qo'lda ish), `.exe` ni Docker image ga qo'shish (Windows build Linux image da yo'q).
+
+**Admin'siz o'rnatish** (`agent/selfinstall.py`), rejim `.exe` joylashuviga qarab:
+* `C:\Program Files\SinfNazorat\` → **admin** (install.bat; config `%PROGRAMDATA%`, Task Scheduler);
+* `%LOCALAPPDATA%\SinfNazorat\` → **user** (config shu papkada, autostart `HKCU\...\Run\SinfNazorat`,
+  har ishga tushganda tekshirib tiklanadi);
+* boshqa joy (Downloads) → **portable**: admin o'rnatish bo'lsa o'shani ishga tushiradi; aks holda o'zini user
+  papkasiga ko'chiradi (eski versiya bo'lsa `stop.flag` → jarayonlarni to'xtatib almashtiradi), Zone.Identifier ni
+  o'chiradi, Run ga yozadi, o'rnatilgan nusxani ishga tushirib chiqadi. `--portable` — o'rnatmasdan ishlash (test),
+  `--uninstall` — user o'rnatishni o'chirish.
+* Testlarda `SINF_INSTANCE` o'rnatilsa Run qiymati `HKCU\Software\SinfNazoratTest\Run` ga yoziladi.
