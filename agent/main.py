@@ -1,0 +1,164 @@
+"""Agent kirish nuqtasi: `python -m agent` yoki SinfNazorat.exe."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import os
+import sys
+import threading
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from . import build_info, config
+from .capture import ScreenGrabber
+from .client import AgentClient
+from .enroll import enroll
+
+log = logging.getLogger("agent")
+PLATFORM_NAME = "mac" if sys.platform == "darwin" else "windows"
+
+
+def log_dir() -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home()))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Logs"
+    else:
+        base = Path.home() / ".cache"
+    return base / "SinfNazorat"
+
+
+def setup_logging(debug: bool) -> None:
+    handlers: list[logging.Handler] = []
+    try:
+        d = log_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        handlers.append(RotatingFileHandler(d / "agent.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8"))
+    except OSError:
+        pass
+    if sys.stderr is not None:  # PyInstaller --noconsole da stderr yo'q
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.DEBUG if debug else logging.INFO, handlers=handlers,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("websockets").setLevel(logging.INFO)  # har bir kadrni logga yozmasin
+
+
+def set_dpi_aware() -> None:
+    """Yuqori DPI ekranlarda Tk va mss bir xil (fizik) piksellarni ishlatsin."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+_mutex = None
+
+
+def single_instance() -> bool:
+    """Bitta foydalanuvchi sessiyasida faqat bitta agent."""
+    global _mutex
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\SinfNazoratAgent")
+    return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
+
+
+class DesktopPlatform:
+    """AgentClient uchun platforma: ekran olish (mss) + Tk UI."""
+
+    def __init__(self, ui, grabber: ScreenGrabber, on_auth_failed):
+        self.ui, self.grabber, self._on_auth_failed = ui, grabber, on_auth_failed
+
+    def grab(self):
+        return self.grabber.grab()
+
+    def apply_lock(self, locked: bool) -> None:
+        self.ui.apply_lock(locked)
+
+    def set_lesson(self, active: bool) -> None:
+        self.ui.set_lesson(active)
+
+    def set_connected(self, connected: bool) -> None:
+        self.ui.set_connected(connected)
+
+    def set_name(self, name: str) -> None:
+        self.ui.set_name(name)
+
+    def on_auth_failed(self) -> None:
+        self._on_auth_failed()
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="SinfNazorat", description="Sinf nazorat agenti")
+    p.add_argument("--server", help="Server manzili (https://...) — build_info/config ni almashtiradi")
+    p.add_argument("--config", type=Path, help="config.json yo'li")
+    p.add_argument("--reset", action="store_true", help="Ro'yxatdan o'tish ma'lumotlarini o'chirish")
+    p.add_argument("--debug", action="store_true")
+    args = p.parse_args(argv)
+
+    setup_logging(args.debug)
+    set_dpi_aware()
+    if not single_instance():
+        log.info("agent allaqachon ishlayapti")
+        return 0
+    cfg_path = args.config or config.default_config_path()
+    if args.reset:
+        config.clear_credentials(cfg_path)
+    cfg = config.load(cfg_path)
+    if args.server:
+        cfg.server_url = args.server.strip().rstrip("/")
+    log.info("agent %s ishga tushdi, config: %s, server: %s", build_info.VERSION, cfg_path, cfg.effective_server)
+
+    from .ui_tk import TkUI
+    grabber = ScreenGrabber()
+    ui = TkUI(monitors=grabber.monitors)
+
+    def start_client(c: config.AgentConfig) -> None:
+        platform = DesktopPlatform(ui, grabber, on_auth_failed)
+        client = AgentClient(c.effective_server, c.device_id, c.token, platform,
+                             version=build_info.VERSION, platform_name=PLATFORM_NAME)
+        threading.Thread(target=lambda: asyncio.run(client.run_forever()), name="net", daemon=True).start()
+
+    def show_enroll(message: str = "") -> None:
+        def submit(server: str, name: str, code: str) -> dict:
+            return enroll(server, name, code, PLATFORM_NAME)
+
+        def on_success(result: dict, server: str) -> None:
+            c = config.load(cfg_path)
+            if server and server != build_info.SERVER_URL:
+                c.server_url = server
+            c.device_id, c.token, c.name = result["device_id"], result["token"], result["name"]
+            try:
+                config.save(c, cfg_path)
+            except OSError as e:
+                log.error("config.json saqlanmadi: %s", e)
+            start_client(c)
+
+        current = cfg.effective_server
+        ui.show_enroll(current, ask_server=not current, submit=submit, on_success=on_success, message=message)
+
+    def on_auth_failed() -> None:  # tarmoq oqimidan
+        try:
+            config.clear_credentials(cfg_path)
+        except OSError:
+            pass
+        ui.call(show_enroll, "Bu qurilma ro'yxatdan o'chirilgan. Qayta ro'yxatdan o'ting.")
+
+    if cfg.enrolled and cfg.effective_server:
+        start_client(cfg)
+    else:
+        show_enroll()
+    ui.run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

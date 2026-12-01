@@ -1,0 +1,310 @@
+"""Agentning tarmoq qismi (platformaga bog'liq emas).
+
+Asyncio oqimida ishlaydi. Platformaga bog'liq ishlar (ekran olish, bloklash oynasi, belgi)
+`Platform` obyekti orqali chaqiriladi — simulyator shu klientni soxta platforma bilan ishlatadi.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
+from typing import Protocol
+
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+
+from shared.protocol import (
+    BIG_INTERVAL, BIG_QUALITY, BIG_WIDTH, CLOSE_AUTH, CLOSE_RATE, CLOSE_REPLACED, FORCE_REFRESH_S,
+    HEARTBEAT_S, KIND_BIG, KIND_THUMB, MAX_FRAME_BYTES, MODE_BIG, MODE_IDLE, MODE_THUMB, MODES,
+    RECONNECT_S, THUMB_INTERVAL, THUMB_QUALITY, THUMB_WIDTH, pack_frame,
+)
+
+from .capture import change_key, encode
+from .config import ws_url
+
+log = logging.getLogger("agent.client")
+
+OFFLINE_UNLOCK_S = 600  # aloqa 10 daqiqadan ko'p uzilsa — xavfsizlik uchun bloklash ochiladi
+
+KIND_PARAMS = {
+    KIND_THUMB: (THUMB_WIDTH, THUMB_QUALITY, THUMB_INTERVAL),
+    KIND_BIG: (BIG_WIDTH, BIG_QUALITY, BIG_INTERVAL),
+}
+
+
+class AuthFailed(Exception):
+    """Token yaroqsiz yoki qurilma o'chirilgan (revoke)."""
+
+
+class Platform(Protocol):
+    def grab(self):  # -> PIL.Image (ishchi oqimda chaqiriladi)
+        ...
+
+    def apply_lock(self, locked: bool) -> None: ...
+    def set_lesson(self, active: bool) -> None: ...
+    def set_connected(self, connected: bool) -> None: ...
+    def set_name(self, name: str) -> None: ...
+    def on_auth_failed(self) -> None: ...
+
+
+class AgentClient:
+    def __init__(self, server: str, device_id: int, token: str, platform: Platform,
+                 version: str = "0", platform_name: str = "windows", clock=time.monotonic):
+        self.url = ws_url(server)
+        self.device_id, self.token = device_id, token
+        self.platform = platform
+        self.version, self.platform_name = version, platform_name
+        self.clock = clock
+        self.mode = MODE_IDLE
+        self.lesson_active = False
+        self.lesson_deadline: float | None = None
+        self.locked = False
+        self.policy: dict = {"mode": "blocklist", "blocklist": [], "whitelist": []}
+        self.connected = False
+        self.disconnected_since: float | None = clock()
+        self.frames_sent = 0
+        self._ws = None
+        self._wake: asyncio.Event | None = None
+        self._stop: asyncio.Event | None = None
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="capture")
+
+    # ------------------------------------------------------------ hayot sikli
+    async def run_forever(self) -> None:
+        self._wake, self._stop = asyncio.Event(), asyncio.Event()
+        safety = asyncio.create_task(self._safety_loop())
+        try:
+            while not self._stop.is_set():
+                delay = RECONNECT_S
+                try:
+                    code = await self._session()
+                except AuthFailed:
+                    log.warning("auth rad etildi — qurilma qayta ro'yxatdan o'tishi kerak")
+                    self._on_disconnected()
+                    self._set_lesson(False)
+                    self.platform.on_auth_failed()
+                    return
+                except ConnectionClosed as e:
+                    code = e.rcvd.code if e.rcvd else None
+                except (OSError, InvalidStatus, asyncio.TimeoutError) as e:
+                    log.info("serverga ulanib bo'lmadi: %s", e)
+                    code = None
+                except Exception:
+                    log.exception("kutilmagan xato")
+                    code = None
+                if code is not None:
+                    log.info("ulanish yopildi: %s", code)
+                if code == CLOSE_RATE:
+                    delay = 60
+                elif code == CLOSE_REPLACED:
+                    delay = 30  # shu qurilmada boshqa agent nusxasi ishlayapti
+                self._on_disconnected()
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(self._stop.wait(), delay)
+        finally:
+            safety.cancel()
+            self._executor.shutdown(wait=False)
+
+    def stop(self) -> None:
+        if self._stop:
+            self._stop.set()
+        if self._ws:
+            asyncio.ensure_future(self._ws.close())
+
+    async def _session(self) -> int | None:
+        """Bitta ulanish. Yopilish kodini qaytaradi (4401 bo'lsa AuthFailed)."""
+        async with connect(self.url, compression=None, max_size=MAX_FRAME_BYTES * 2, open_timeout=15,
+                           ping_interval=20, ping_timeout=20, close_timeout=5) as ws:
+            self._ws = ws
+            await ws.send(json.dumps({"type": "hello", "device_id": self.device_id, "token": self.token,
+                                      "version": self.version, "platform": self.platform_name}))
+            try:
+                first = json.loads(await asyncio.wait_for(ws.recv(), 15))
+            except ConnectionClosed as e:
+                if e.rcvd and e.rcvd.code == CLOSE_AUTH:
+                    raise AuthFailed() from e
+                raise
+            if first.get("type") != "welcome":
+                raise ConnectionError(f"kutilmagan javob: {first.get('type')}")
+            self.connected = True
+            self.disconnected_since = None
+            self.platform.set_connected(True)
+            log.info("ulandi: %s", first.get("name"))
+            self._apply_welcome(first)
+            tasks = [asyncio.create_task(c) for c in (self._reader(ws), self._heartbeat(ws), self._capture_loop(ws))]
+            try:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for t in done:
+                    exc = t.exception()
+                    if exc and not isinstance(exc, ConnectionClosed):
+                        log.error("sessiya vazifasi xatosi: %r", exc)
+            finally:
+                for t in tasks:
+                    t.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                self._ws = None
+        if ws.close_code == CLOSE_AUTH:
+            raise AuthFailed()
+        return ws.close_code
+
+    def _on_disconnected(self) -> None:
+        if self.connected:
+            self.connected = False
+            self.disconnected_since = self.clock()
+            self.platform.set_connected(False)
+
+    # ------------------------------------------------------------ kiruvchi xabarlar
+    def _apply_welcome(self, msg: dict) -> None:
+        if msg.get("name"):
+            self.platform.set_name(msg["name"])
+        self._apply_policy(msg.get("policy") or {})
+        self._apply_lesson(msg.get("lesson") or {})
+        self._set_mode(msg.get("mode", MODE_IDLE))
+        self._set_lock(bool(msg.get("locked")))
+
+    async def _reader(self, ws) -> None:
+        async for raw in ws:
+            if isinstance(raw, bytes):
+                continue
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                continue
+            kind = msg.get("type")
+            if kind == "lesson":
+                self._apply_lesson(msg)
+            elif kind == "mode":
+                self._set_mode(msg.get("mode"))
+            elif kind == "lock":
+                self._set_lock(bool(msg.get("locked")))
+                await self._send_json({"type": "status", "locked": self.locked})
+            elif kind == "policy":
+                self._apply_policy(msg)
+            elif kind == "name":
+                self.platform.set_name(str(msg.get("name") or ""))
+
+    def _apply_lesson(self, msg: dict) -> None:
+        active = bool(msg.get("active"))
+        remaining = msg.get("remaining_s")
+        self.lesson_deadline = self.clock() + float(remaining) if active and remaining is not None else None
+        self._set_lesson(active)
+
+    def _set_lesson(self, active: bool) -> None:
+        changed = active != self.lesson_active
+        self.lesson_active = active
+        if not active:
+            self._set_lock(False)
+            self.mode = MODE_IDLE
+        if changed:
+            self.platform.set_lesson(active)
+        self._poke()
+
+    def _set_mode(self, mode) -> None:
+        if mode in MODES and mode != self.mode:
+            self.mode = mode
+            self._poke()
+
+    def _set_lock(self, locked: bool) -> None:
+        if locked and not self.lesson_active:
+            locked = False  # dars tashqarisida bloklanmaydi
+        if locked != self.locked:
+            self.locked = locked
+            self.platform.apply_lock(locked)
+
+    def _apply_policy(self, msg: dict) -> None:
+        self.policy = {
+            "mode": msg.get("mode", "blocklist"),
+            "blocklist": list(msg.get("blocklist") or []),
+            "whitelist": list(msg.get("whitelist") or []),
+        }
+
+    def _poke(self) -> None:
+        if self._wake:
+            self._wake.set()
+
+    # ------------------------------------------------------------ chiquvchi
+    async def _send_json(self, msg: dict) -> None:
+        if self._ws:
+            await self._ws.send(json.dumps(msg, ensure_ascii=False))
+
+    async def _heartbeat(self, ws) -> None:
+        while True:
+            await ws.send('{"type":"hb"}')
+            await asyncio.sleep(HEARTBEAT_S)
+
+    async def _capture_loop(self, ws) -> None:
+        """Rejimga qarab kadr yuboradi. Rejim o'zgarsa darhol bitta kadr (force)."""
+        loop = asyncio.get_running_loop()
+        last_key: dict[int, str | None] = {KIND_THUMB: None, KIND_BIG: None}
+        last_sent = {KIND_THUMB: 0.0, KIND_BIG: 0.0}
+        next_at = {KIND_THUMB: 0.0, KIND_BIG: 0.0}
+        prev_state = None
+        while True:
+            state = (self.lesson_active, self.mode)
+            if state != prev_state:  # rejim o'zgardi → darhol yuborish
+                prev_state = state
+                next_at = {KIND_THUMB: 0.0, KIND_BIG: 0.0}
+                last_key = {KIND_THUMB: None, KIND_BIG: None}
+            if not self.lesson_active or self.mode == MODE_IDLE:
+                self._wake.clear()
+                await self._wake.wait()
+                continue
+            kinds = [KIND_THUMB] + ([KIND_BIG] if self.mode == MODE_BIG else [])
+            now = self.clock()
+            due = [k for k in kinds if now >= next_at[k]]
+            if due:
+                keys_snapshot = dict(last_key)
+                force = {k for k in due if now - last_sent[k] >= FORCE_REFRESH_S}
+                try:
+                    key, frames = await loop.run_in_executor(
+                        self._executor, self._produce, due, keys_snapshot, force)
+                except Exception:
+                    log.exception("ekran olinmadi")
+                    key, frames = None, []
+                # await paytida rejim o'zgargan bo'lsa — eski kadrni yubormaymiz
+                if (self.lesson_active, self.mode) == state:
+                    for kind, data in frames:
+                        await ws.send(data)
+                        self.frames_sent += 1
+                        last_key[kind] = key
+                        last_sent[kind] = self.clock()
+                for k in due:
+                    next_at[k] = now + KIND_PARAMS[k][2]
+            if (self.lesson_active, self.mode) != state:
+                continue
+            sleep_for = max(0.05, min(next_at[k] for k in kinds) - self.clock())
+            self._wake.clear()
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self._wake.wait(), sleep_for)
+
+    def _produce(self, due: list[int], last_key: dict, force: set[int]):
+        """Ishchi oqimda: ekran olish → xesh → (o'zgargan bo'lsa) JPEG. Hech narsa diskka yozilmaydi."""
+        img = self.platform.grab()
+        key = change_key(img)
+        frames = []
+        for kind in due:
+            if key == last_key.get(kind) and kind not in force:
+                continue
+            width, quality, _ = KIND_PARAMS[kind]
+            jpeg, w, h = encode(img, width, quality)
+            while len(jpeg) > MAX_FRAME_BYTES - 64 and quality > 20:
+                quality -= 15
+                jpeg, w, h = encode(img, width, quality)
+            frames.append((kind, pack_frame(kind, 0, w, h, jpeg)))
+        return key, frames
+
+    # ------------------------------------------------------------ xavfsizlik
+    async def _safety_loop(self) -> None:
+        """Dars muddati tugasa yoki aloqa uzoq uzilsa — bloklashni ochish va belgini o'chirish."""
+        while True:
+            await asyncio.sleep(1)
+            now = self.clock()
+            if self.lesson_active and self.lesson_deadline is not None and now >= self.lesson_deadline:
+                log.info("dars muddati tugadi (lokal) — ochilmoqda")
+                self._set_lesson(False)
+            if (not self.connected and self.disconnected_since is not None
+                    and now - self.disconnected_since > OFFLINE_UNLOCK_S and self.lesson_active):
+                log.info("aloqa uzoq uzildi — xavfsizlik uchun ochilmoqda")
+                self._set_lesson(False)

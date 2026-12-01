@@ -1,0 +1,223 @@
+"""Uchidan-uchiga tekshiruv: haqiqiy server (uvicorn) + 5 soxta agent (haqiqiy AgentClient) + soxta ustoz.
+
+    python tools/e2e_check.py
+
+Muvaffaqiyatli bo'lsa 0 bilan chiqadi. Vaqtinchalik baza ishlatiladi, kadrlar diskka yozilmaydi.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from websockets.asyncio.client import connect  # noqa: E402
+
+from shared import protocol as P  # noqa: E402
+from tools.simulate_agents import ensure_enrolled, make_agents  # noqa: E402
+
+CODE = "e2e-kod"
+COUNT = 5
+STATIC = 4  # 5-agent ekrani o'zgarmaydi
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Teacher:
+    def __init__(self, url: str):
+        self.url = url
+        self.state: dict = {}
+        self.frames: list[tuple[float, P.FrameHeader]] = []
+        self.events: list[dict] = []
+        self.errors: list[str] = []
+        self.ws = None
+        self.task = None
+
+    async def open(self):
+        self.ws = await connect(self.url, compression=None)
+        await self.ws.send(json.dumps({"type": "auth", "init_data": ""}))
+        self.task = asyncio.create_task(self._read())
+        await wait_for(lambda: bool(self.state), 5, "ustoz holat olmadi")
+
+    async def _read(self):
+        async for m in self.ws:
+            if isinstance(m, bytes):
+                self.frames.append((time.monotonic(), P.unpack_header(m)))
+                continue
+            msg = json.loads(m)
+            if msg["type"] == "state":
+                self.state = msg
+            elif msg["type"] == "event":
+                self.events.append(msg["item"])
+            elif msg["type"] == "error":
+                self.errors.append(msg["message"])
+
+    async def send(self, **msg):
+        await self.ws.send(json.dumps(msg))
+
+    async def close(self):
+        await self.ws.close()
+        self.task.cancel()
+
+    def frames_since(self, t0: float, kind: int | None = None, device_id: int | None = None):
+        return [h for t, h in self.frames if t >= t0 and (kind is None or h.kind == kind)
+                and (device_id is None or h.device_id == device_id)]
+
+
+async def wait_for(cond, timeout: float, what: str):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return
+        await asyncio.sleep(0.1)
+    raise AssertionError(what)
+
+
+def ok(text: str):
+    print(f"  ✓ {text}", flush=True)
+
+
+async def scenario(base: str, ws_base: str) -> None:
+    creds = ensure_enrolled(base, CODE, COUNT, persist=False)
+    ok(f"{COUNT} ta agent ro'yxatdan o'tdi (REST /api/enroll)")
+    agents = make_agents(base, creds, static_index=STATIC)
+    tasks = [asyncio.create_task(c.run_forever()) for _, c in agents]
+    ids = [c["device_id"] for c in creds]
+    target = ids[0]
+    plat0, client0 = agents[0]
+
+    t = Teacher(ws_base + "/ws/teacher")
+    await t.open()
+    await wait_for(lambda: sum(d["online"] for d in t.state["devices"]) == COUNT, 10, "hamma online bo'lmadi")
+    ok("ustoz ulandi (DEV bypass), hamma agent online")
+
+    # dars yo'q — kadr yo'q
+    await asyncio.sleep(3)
+    assert not t.frames, "dars yo'q paytda kadr keldi"
+    assert all(c.mode == P.MODE_IDLE for _, c in agents)
+    ok("dars yo'q: agentlar idle, kadr yuborilmaydi")
+
+    t0 = time.monotonic()
+    await t.send(type="lesson_start")
+    await wait_for(lambda: all(p.lesson for p, _ in agents), 5, "agentlar dars boshlanganini bilmadi")
+    await wait_for(lambda: {h.device_id for h in t.frames_since(t0, P.KIND_THUMB)} == set(ids), 8,
+                   "hamma agentdan thumbnail kelmadi")
+    assert all(c.mode == P.MODE_THUMB for _, c in agents)
+    ok("dars boshlandi: hamma agent thumb rejimida, 5 ta thumbnail keldi")
+
+    # change detection: statik ekran 6 s ichida qayta yuborilmaydi, harakatlanuvchi yuboriladi
+    t1 = time.monotonic()
+    await asyncio.sleep(6)
+    static_frames = len(t.frames_since(t1, P.KIND_THUMB, ids[STATIC]))
+    moving_frames = len(t.frames_since(t1, P.KIND_THUMB, ids[1]))
+    assert static_frames == 0, f"statik ekran {static_frames} marta yuborildi"
+    assert moving_frames >= 2, f"harakatlanuvchi ekran faqat {moving_frames} marta"
+    ok(f"o'zgarishni aniqlash: statik=0 kadr, harakatlanuvchi={moving_frames} kadr / 6 s")
+
+    # big rejim
+    t2 = time.monotonic()
+    await t.send(type="view", device_id=target)
+    await wait_for(lambda: client0.mode == P.MODE_BIG, 3, "big rejimga o'tmadi")
+    await asyncio.sleep(3)
+    big = len(t.frames_since(t2, P.KIND_BIG, target))
+    assert big >= 3, f"big kadrlar kam: {big}"
+    assert all(c.mode == P.MODE_THUMB for _, c in agents[1:])
+    ok(f"katta ko'rinish: target big ({big} kadr / 3 s), qolganlar thumb")
+    await t.send(type="view", device_id=None)
+    await wait_for(lambda: client0.mode == P.MODE_THUMB, 3, "thumb ga qaytmadi")
+    ok("katta ko'rinish yopildi: target thumb ga qaytdi")
+
+    # panel yopilsa → idle
+    await t.close()
+    await wait_for(lambda: all(c.mode == P.MODE_IDLE for _, c in agents), 3, "panel yopilganda idle bo'lmadi")
+    ok("panel yopildi: hamma agent idle")
+    t = Teacher(ws_base + "/ws/teacher")
+    await t.open()
+    await wait_for(lambda: all(c.mode == P.MODE_THUMB for _, c in agents), 3, "panel ochilganda thumb bo'lmadi")
+    ok("panel qayta ochildi: thumb, oxirgi thumbnaillar darhol keldi" if len(t.frames) >= COUNT - 1
+       else "panel qayta ochildi: thumb")
+
+    # bloklash + qayta ulanishda saqlanishi
+    await t.send(type="lock", device_id=target)
+    await wait_for(lambda: plat0.locked, 3, "agent bloklanmadi")
+    ok("bloklash: agent bloklandi")
+    client0.stop()
+    await asyncio.sleep(0.5)
+    from tools.simulate_agents import SimPlatform
+    from agent.client import AgentClient
+    plat0b = SimPlatform(creds[0]["name"], (0, 0, 0))
+    client0b = AgentClient(base, target, creds[0]["token"], plat0b, version="sim", platform_name="sim")
+    tasks.append(asyncio.create_task(client0b.run_forever()))
+    await wait_for(lambda: plat0b.locked and plat0b.lesson, 8, "qayta ulanganda bloklash tiklanmadi")
+    ok("agent qayta ishga tushdi: server bloklangan dedi → darhol qayta bloklandi")
+
+    await t.send(type="lock_all")
+    await wait_for(lambda: all(p.locked for p, _ in agents[1:]), 3, "hammasi bloklanmadi")
+    await t.send(type="unlock_all")
+    await wait_for(lambda: not any(p.locked for p, _ in agents[1:]) and not plat0b.locked, 3, "hammasi ochilmadi")
+    ok("hammasini blokla / hammasini och ishladi")
+
+    # dars tugadi → hammasi ochiladi, kadrlar to'xtaydi
+    await t.send(type="lock", device_id=ids[2])
+    await wait_for(lambda: agents[2][0].locked, 3, "bloklanmadi")
+    await t.send(type="lesson_stop")
+    await wait_for(lambda: not any(p.lesson for p, _ in agents[1:]) and not plat0b.lesson, 5, "dars tugamadi")
+    assert not any(p.locked for p, _ in agents[1:]), "dars tugaganda ochilmadi"
+    await asyncio.sleep(0.5)
+    t3 = time.monotonic()
+    await asyncio.sleep(4)
+    assert not t.frames_since(t3), "dars tugagandan keyin kadr keldi"
+    ok("dars tugadi: hammasi ochildi, kadrlar to'xtadi")
+
+    await t.close()
+    for _, c in agents:
+        c.stop()
+    client0b.stop()
+    await asyncio.sleep(0.3)
+    for task in tasks:
+        task.cancel()
+
+
+def main() -> int:
+    port = free_port()
+    base, ws_base = f"http://127.0.0.1:{port}", f"ws://127.0.0.1:{port}"
+    tmp = tempfile.mkdtemp(prefix="sinf-e2e-")
+    env = dict(os.environ, ENROLL_CODE=CODE, DEV_TEACHER_BYPASS="1", DATABASE_PATH=str(Path(tmp) / "e2e.db"),
+               PUBLIC_URL=base, BOT_TOKEN="", LOG_LEVEL="WARNING", TEACHER_IDS="1")
+    env.pop("RAILWAY_ENVIRONMENT", None)
+    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.main:app", "--port", str(port),
+                               "--log-level", "warning"], cwd=ROOT, env=env)
+    try:
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(base + "/health", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.1)
+        print(f"E2E: server {base}", flush=True)
+        asyncio.run(asyncio.wait_for(scenario(base, ws_base), 120))
+        print("E2E: HAMMASI O'TDI ✅", flush=True)
+        return 0
+    except AssertionError as e:
+        print(f"E2E: XATO ❌ {e}", flush=True)
+        return 1
+    finally:
+        server.terminate()
+        server.wait(10)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
