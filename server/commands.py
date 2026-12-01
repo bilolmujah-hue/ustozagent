@@ -96,3 +96,10 @@ def status_text(hub: Hub) -> str:
     if not devices:
         lines.append("Hali birorta qurilma ro'yxatdan o'tmagan.")
     return "\n".join(lines)
+
+
+async def stop_share_command(hub: Hub) -> str:
+    """Favqulodda: ustoz ekranini ulashishni to'xtatish (masalan, brauzer osilib qolsa)."""
+    if not hub.stop_share("bot"):
+        return "Hozir ekran ulashilmayapti."
+    return "⏹ Ekran ulashish to'xtatildi. O'quvchilar ekranidagi oyna yopildi."

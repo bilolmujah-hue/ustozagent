@@ -115,7 +115,7 @@ def selftest() -> int:
     import PIL.Image  # noqa: F401
     import websockets  # noqa: F401
 
-    from . import capture, client, enroll as _enroll, policy, ui_enroll, ui_theme, ui_tk, ui_widgets  # noqa: F401
+    from . import capture, client, enroll as _enroll, policy, ui_enroll, ui_share, ui_theme, ui_tk, ui_widgets  # noqa: F401
     if sys.platform == "win32":
         import psutil  # noqa: F401
         import win32gui  # noqa: F401
@@ -147,6 +147,12 @@ class DesktopPlatform:
 
     def set_name(self, name: str) -> None:
         self.ui.set_name(name)
+
+    def set_share(self, active: bool) -> None:
+        self.ui.set_share(active)
+
+    def share_frame(self, jpeg: bytes) -> None:
+        self.ui.share_frame(jpeg)
 
     def on_auth_failed(self, reason: str = "revoked") -> None:
         self._on_auth_failed(reason)

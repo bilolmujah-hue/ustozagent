@@ -265,3 +265,21 @@ Bitta panel (`/panel/`) ikki joyda: Telegram Web App (`initData`) va oddiy brauz
   `Origin` bizning domen bo'lishi (WebSocket, POST) yoki `Sec-Fetch-Site: same-origin` bo'lishi shart.
 * `POST /auth/logout` — sessiya o'chiriladi, shu sessiyaning ochiq WebSocket'lari `error{fatal, reason:"logout"}`
   bilan yopiladi. `GET /api/me` → `{id, name, via: telegram|browser|dev}`; `state.me.via` ham shu.
+
+## 13. Ustoz ekranini ulashish (batafsil: `docs/SCREEN_SHARE.md`)
+
+Binary kadr `kind=3` (`KIND_SHARE`), `device_id=0`, ≤600 KB. Bitta vaqtda bitta ustoz ulashadi.
+
+| Yo'nalish | `type` | Maydonlar | Ma'nosi |
+|---|---|---|---|
+| T→S | `share_start` | `targets: "all" \| [device_id]`, `thumbs` | Boshlash (davom etayotganda — maqsadlarni yangilash) |
+| T→S | `share_stop` / `share_thumbs` | — / `on` | To'xtatish / ulashish paytida thumbnail yoqish |
+| T→S | *binary* | header(kind=3) + JPEG | Ekran kadri (faqat o'zgarganda) |
+| S→T | `state.share` | `active, mine, owner, targets, thumbs, started_at, online, viewers` | Panel holati |
+| S→A | `share` | `active` | Oynani ochish/yopish |
+| S→A | *binary* | header(kind=3) + JPEG | Kadr ("faqat oxirgisi" navbati) |
+| A→S | `share_status` | `showing` | "Nechta notebook ko'rmoqda" |
+
+Rejim: ulashish maqsadidagi agent `idle` (thumbnail yo'q), ustoz `share_thumbs on` qilsa `thumb`; `view` (big) ustun.
+To'xtash sabablari: `teacher`, `teacher_left` (ustoz WebSocket'i uzildi/timeout), `lesson_end`, `bot`
+(`/ulashish_toxtat`). Agent o'zi ham yopadi: dars tugasa, server bilan aloqa uzilsa.

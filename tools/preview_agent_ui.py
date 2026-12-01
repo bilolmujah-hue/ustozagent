@@ -68,7 +68,10 @@ def main() -> int:
         ui._set_lesson(True)
         ui._set_connected(True)
         ui._set_share(True)
-        ui._share_frame(synthetic_slide())
+        import io
+        buf = io.BytesIO()
+        synthetic_slide().save(buf, "JPEG", quality=70)
+        ui.root.after(200, lambda: ui.share_frame(buf.getvalue()))
         if args.what == "share-lock":
             ui._apply_lock(True)
         target["win"] = ui.share_windows[0]

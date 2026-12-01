@@ -17,9 +17,9 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from shared.protocol import (
-    BIG_INTERVAL, BIG_QUALITY, BIG_WIDTH, CLOSE_AUTH, CLOSE_RATE, CLOSE_REJECTED, CLOSE_REPLACED, FORCE_REFRESH_S,
-    HEARTBEAT_S, KIND_BIG, KIND_THUMB, MAX_FRAME_BYTES, MODE_BIG, MODE_IDLE, MODE_THUMB, MODES,
-    RECONNECT_S, THUMB_INTERVAL, THUMB_QUALITY, THUMB_WIDTH, pack_frame,
+    AGENT_WS_MAX_SIZE, BIG_INTERVAL, BIG_QUALITY, BIG_WIDTH, CLOSE_AUTH, CLOSE_RATE, CLOSE_REJECTED, CLOSE_REPLACED,
+    FORCE_REFRESH_S, FRAME_HEADER_SIZE, HEARTBEAT_S, KIND_BIG, KIND_SHARE, KIND_THUMB, MAX_FRAME_BYTES, MODE_BIG,
+    MODE_IDLE, MODE_THUMB, MODES, RECONNECT_S, THUMB_INTERVAL, THUMB_QUALITY, THUMB_WIDTH, pack_frame, unpack_header,
 )
 
 from .capture import change_key, encode
@@ -59,6 +59,9 @@ class Platform(Protocol):
     # Ixtiyoriy (ilova nazorati, ishchi oqimda chaqiriladi):
     #   foreground() -> (sarlavha, jarayon) | None
     #   background() -> (jarayon nomlari, ko'rinib turgan oyna sarlavhalari)
+    # Ixtiyoriy (ustoz ekrani, tarmoq oqimidan; tez qaytishi kerak):
+    #   set_share(active: bool) -> None
+    #   share_frame(jpeg: bytes) -> None
 
 
 class AgentClient:
@@ -76,6 +79,8 @@ class AgentClient:
         self.policy: dict = {"mode": "blocklist", "blocklist": [], "whitelist": []}
         self.connected = False
         self.pending = False  # ustoz tasdig'ini kutmoqda — dars/lock/rejim buyruqlari qabul qilinmaydi
+        self.share_active = False  # ustoz ekrani ko'rsatilmoqda
+        self.share_frames = 0
         self.disconnected_since: float | None = clock()
         self.frames_sent = 0
         self.alerts_sent = 0
@@ -134,7 +139,7 @@ class AgentClient:
 
     async def _session(self) -> int | None:
         """Bitta ulanish. Yopilish kodini qaytaradi (4401 bo'lsa AuthFailed)."""
-        async with connect(self.url, compression=None, max_size=MAX_FRAME_BYTES * 2, open_timeout=15,
+        async with connect(self.url, compression=None, max_size=AGENT_WS_MAX_SIZE, open_timeout=15,
                            ping_interval=20, ping_timeout=20, close_timeout=5) as ws:
             self._ws = ws
             await ws.send(json.dumps({"type": "hello", "device_id": self.device_id, "token": self.token,
@@ -173,6 +178,7 @@ class AgentClient:
         return ws.close_code
 
     def _on_disconnected(self) -> None:
+        self._set_share(False)  # aloqa yo'q — o'quvchi ustoz ekrani oynasida qamalib qolmasin
         if self.connected:
             self.connected = False
             self.disconnected_since = self.clock()
@@ -195,6 +201,7 @@ class AgentClient:
     async def _reader(self, ws) -> None:
         async for raw in ws:
             if isinstance(raw, bytes):
+                self._on_binary(raw)
                 continue
             try:
                 msg = json.loads(raw)
@@ -218,6 +225,9 @@ class AgentClient:
                 self._apply_policy(msg)
             elif kind == "name":
                 self.platform.set_name(str(msg.get("name") or ""))
+            elif kind == "share":
+                self._set_share(bool(msg.get("active")))
+                await self._send_json({"type": "share_status", "showing": self.share_active})
 
     def _apply_lesson(self, msg: dict) -> None:
         active = bool(msg.get("active"))
@@ -229,12 +239,36 @@ class AgentClient:
         changed = active != self.lesson_active
         self.lesson_active = active
         if not active:
+            self._set_share(False)
             self._set_lock(False)
             self.mode = MODE_IDLE
         if changed:
             self._deduper.reset()  # yangi dars — alertlar qaytadan
             self.platform.set_lesson(active)
         self._poke()
+
+    def _set_share(self, active: bool) -> None:
+        """Ustoz ekrani oynasi. Faqat dars vaqtida va ulanganda; aks holda darhol yopiladi."""
+        if active and (not self.lesson_active or self.pending):
+            active = False
+        if active == self.share_active:
+            return
+        self.share_active = active
+        log.info("ustoz ekrani: %s", "ko'rsatilmoqda" if active else "yopildi")
+        fn = getattr(self.platform, "set_share", None)
+        if fn:
+            fn(active)
+
+    def _on_binary(self, data: bytes) -> None:
+        if not self.share_active or len(data) > AGENT_WS_MAX_SIZE:
+            return
+        hdr = unpack_header(data)
+        if hdr is None or hdr.kind != KIND_SHARE:
+            return
+        self.share_frames += 1
+        fn = getattr(self.platform, "share_frame", None)
+        if fn:
+            fn(data[FRAME_HEADER_SIZE:])  # faqat xotirada; diskka yozilmaydi
 
     def _set_mode(self, mode) -> None:
         if mode in MODES and mode != self.mode:

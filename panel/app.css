@@ -149,3 +149,7 @@ input[type=text], .add-row input, .students input { flex: 1; min-width: 0; paddi
 .invite-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .invite-actions .btn { flex: 1; }
 .invite-body { padding: 10px 14px 18px; overflow-y: auto; }
+
+.share-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:8px 12px;border-radius:10px;
+  background:rgba(67,97,238,.12);border:1px solid rgba(67,97,238,.35)}
+.share-bar #share-text{flex:1;min-width:200px}

@@ -34,6 +34,12 @@
       <button id="btn-lesson" class="btn primary">Dars boshlash</button>
       <button id="btn-lock-all" class="btn">🔒 Hammasini blokla</button>
       <button id="btn-unlock-all" class="btn">🔓 Hammasini och</button>
+      <button id="btn-share" class="btn">📺 Ekranimni ulashish</button>
+    </div>
+    <div id="share-bar" class="share-bar hidden" role="status">
+      <span id="share-text"></span>
+      <label class="small"><input type="checkbox" id="share-thumbs"> Thumbnaillar</label>
+      <button id="share-stop" class="btn danger">To'xtatish</button>
     </div>
   </header>
 
@@ -92,6 +98,31 @@
     </div>
   </aside>
 
+  <!-- Ekranni ulashish -->
+  <aside id="share-sheet" class="sheet hidden" aria-label="Ekranimni ulashish">
+    <div class="sheet-head"><b>Ekranimni ulashish</b><span class="spacer"></span>
+      <button class="icon-btn" data-close="share-sheet" aria-label="Yopish">✕</button></div>
+    <div class="invite-body">
+      <div id="share-tg" class="hidden">
+        <p>Bu funksiya kompyuterdagi brauzerda ishlaydi (Chrome, Edge).</p>
+        <button id="share-open-desktop" class="btn primary wide">🖥 Kompyuterda ochish</button>
+      </div>
+      <div id="share-form">
+        <h3>Kimga</h3>
+        <label class="radio"><input type="radio" name="share-to" value="all" checked> Hammaga</label>
+        <label class="radio"><input type="radio" name="share-to" value="some"> Tanlangan o'quvchilarga</label>
+        <ul id="share-pick" class="students hidden"></ul>
+        <h3>Nima ko'rsatiladi</h3>
+        <label class="radio"><input type="radio" name="share-preset" value="text" checked> Slayd, kod, matn (aniq, 2 kadr/s)</label>
+        <label class="radio"><input type="radio" name="share-preset" value="video"> Video, animatsiya (silliq, 4 kadr/s)</label>
+        <label class="radio"><input type="checkbox" id="share-thumbs-start"> O'quvchilar thumbnaillari ham kelsin</label>
+        <button id="share-start" class="btn primary wide">📺 Ulashishni boshlash</button>
+        <p class="muted small">Brauzer qaysi ekran yoki oynani ulashishni so'raydi. O'quvchilar notebookida to'liq
+          ekranli oyna ochiladi; to'xtatsangiz yoki dars tugasa — darhol yopiladi.</p>
+      </div>
+    </div>
+  </aside>
+
   <!-- Sozlamalar -->
   <aside id="settings" class="sheet hidden" aria-label="Sozlamalar">
     <div class="sheet-head"><b>Sozlamalar</b><span class="spacer"></span>
@@ -124,6 +155,7 @@
   <div id="fatal" class="fatal hidden"><div><h2 id="fatal-title">Ruxsat yo'q</h2><p id="fatal-text">Panel faqat
     ustozlar uchun. Telegram botda /panel yuboring va «Kompyuterda ochish» ni bosing.</p></div></div>
 
+  <script src="share.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

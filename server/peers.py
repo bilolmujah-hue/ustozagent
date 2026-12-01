@@ -19,6 +19,16 @@ class Peer(Protocol):
 
     def send_json(self, msg: dict) -> None: ...
     def send_frame(self, data: bytes) -> bool: ...
+    def send_share(self, data: bytes) -> None: ...
+    def send_share(self, data: bytes) -> None:
+        if self.closed:
+            return
+        if self._share is not None:
+            self.dropped_frames += 1  # hali yuborilmagan eski kadr — yangisi bilan almashtiriladi
+        else:
+            self.queue.put_nowait(("share",))
+        self._share = data
+
     def close(self, code: int = 1000, reason: str = "") -> None: ...
 
 
@@ -31,6 +41,7 @@ class WsPeer:
         self.pending_frames = 0
         self.closed = False
         self.dropped_frames = 0
+        self._share: bytes | None = None  # ustoz ekrani: faqat eng oxirgi kadr kutadi (sekin ulanishda eskisi tashlanadi)
 
     def send_json(self, msg: dict) -> None:
         if not self.closed:
@@ -43,6 +54,15 @@ class WsPeer:
         self.pending_frames += 1
         self.queue.put_nowait(("bin", data))
         return True
+
+    def send_share(self, data: bytes) -> None:
+        if self.closed:
+            return
+        if self._share is not None:
+            self.dropped_frames += 1  # hali yuborilmagan eski kadr — yangisi bilan almashtiriladi
+        else:
+            self.queue.put_nowait(("share",))
+        self._share = data
 
     def close(self, code: int = 1000, reason: str = "") -> None:
         if not self.closed:
@@ -58,6 +78,10 @@ class WsPeer:
                 elif item[0] == "bin":
                     self.pending_frames -= 1
                     await self.ws.send_bytes(item[1])
+                elif item[0] == "share":
+                    data, self._share = self._share, None
+                    if data is not None:
+                        await self.ws.send_bytes(data)
                 else:
                     try:
                         await self.ws.close(code=item[1], reason=item[2])

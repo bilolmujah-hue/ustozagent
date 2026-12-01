@@ -107,7 +107,13 @@ class AlertManager:
         except Exception:
             log.exception("Telegram xabar yuborilmadi")
 
-    async def drain(self) -> None:
-        """Testlar uchun: navbatdagi yuborishlarni kutish."""
+    async def drain(self, timeout: float = 10.0) -> None:
+        """Navbatdagi yuborishlarni kutish (testlar va server to'xtashi). Cheksiz osilib qolmaydi."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
         while self.tasks:
-            await asyncio.gather(*list(self.tasks), return_exceptions=True)
+            left = deadline - loop.time()
+            if left <= 0:
+                log.warning("%d ta fon vazifasi tugamadi", len(self.tasks))
+                return
+            await asyncio.wait(list(self.tasks), timeout=min(left, 1.0))

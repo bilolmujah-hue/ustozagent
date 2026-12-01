@@ -40,6 +40,8 @@ class SimPlatform:
         self.connected = False
         self.auth_failed = False
         self.grabs = 0
+        self.share = False                          # ustoz ekrani oynasi ochiqmi
+        self.share_frames: list[int] = []           # olingan ustoz kadrlari hajmi (faqat soni/hajmi)
         self.app: tuple[str, str] | None = None     # faol oyna: (sarlavha, jarayon)
         self.bg_processes: list[str] = []           # fondagi jarayonlar
 
@@ -75,6 +77,13 @@ class SimPlatform:
 
     def set_name(self, name: str) -> None:
         self.name = name
+
+    def set_share(self, active: bool) -> None:
+        self.share = active
+        logging.info("[%s] ustoz ekrani %s", self.name, "ochildi" if active else "yopildi")
+
+    def share_frame(self, jpeg: bytes) -> None:
+        self.share_frames.append(len(jpeg))
 
     def foreground(self) -> tuple[str, str] | None:
         return self.app

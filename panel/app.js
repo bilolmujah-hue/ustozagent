@@ -66,6 +66,7 @@
     ws.onmessage = (e) => (typeof e.data === "string" ? onJson(JSON.parse(e.data)) : onFrame(e.data));
     ws.onclose = () => {
       clearInterval(pingTimer);
+      if (screenShare && screenShare.active) screenShare.stop("disconnect");
       if (fatal) return;
       $("conn-banner").classList.remove("hidden");
       const delay = Math.min(1000 * 2 ** retry, 5000);
@@ -85,6 +86,7 @@
         $("conn-banner").classList.add("hidden");
         state.lesson = msg.lesson; state.devices = msg.devices; state.policy = msg.policy;
         state.pending = msg.pending || [];
+        state.share = msg.share || { active: false };
         state.serverOffset = msg.server_time - Date.now() / 1000;
         state.me = msg.me || null;
         $("btn-logout").classList.toggle("hidden", !(state.me && state.me.via === "browser"));
@@ -145,6 +147,7 @@
     lb.textContent = active ? "⏹ Dars tugatish" : "▶ Dars boshlash";
     lb.classList.toggle("primary", !active); lb.classList.toggle("stop", active);
     $("btn-lock-all").disabled = !active; $("btn-unlock-all").disabled = !active;
+    renderShare();
     $("empty").classList.toggle("hidden", devs.length > 0 || state.pending.length > 0);
     renderPending();
     renderGrid(); renderViewer(); renderTimer(); renderStudents(); renderPolicy();
@@ -316,6 +319,7 @@
   }
   function closeSheets() {
     $("feed").classList.add("hidden"); $("settings").classList.add("hidden"); $("invite").classList.add("hidden");
+    $("share-sheet").classList.add("hidden");
     if (tg && tg.BackButton && viewing === null) tg.BackButton.hide();
   }
   $("btn-feed").addEventListener("click", () => openSheet("feed"));
@@ -427,6 +431,74 @@
     const link = "https://t.me/share/url?url=" + encodeURIComponent(invite.url) + "&text=" + encodeURIComponent(invite.text);
     if (tg && tg.openTelegramLink) tg.openTelegramLink(link); else window.open(link, "_blank");
   });
+
+  // ------------------------------------------------------------ ekranni ulashish
+  const screenShare = window.ScreenShare ? new window.ScreenShare({
+    getSocket: () => ws,
+    onStop: (reason) => { send({ type: "share_stop" }); if (reason === "ended") toast("Ulashish to'xtatildi"); renderShare(); },
+    onStats: () => renderShare(),
+  }) : null;
+  const canShare = !isTelegram && window.ScreenShare && window.ScreenShare.supported();
+
+  function renderShare() {
+    const sh = state.share || { active: false };
+    $("btn-share").disabled = !state.lesson.active || (sh.active && !sh.mine);
+    $("btn-share").classList.toggle("hidden", sh.active && sh.mine);
+    const bar = $("share-bar");
+    bar.classList.toggle("hidden", !sh.active);
+    if (!sh.active) {
+      if (screenShare && screenShare.active) screenShare.stop("server");  // server to'xtatdi (bot, dars tugadi)
+      return;
+    }
+    const kb = screenShare && screenShare.active ? ` · ${screenShare.stats.kbps} KB/s` : "";
+    $("share-text").textContent = sh.mine
+      ? `📺 Ekraningiz ulashilmoqda · ${sh.viewers}/${sh.online} notebook ko'rmoqda${kb}`
+      : `📺 ${sh.owner} ekranini ulashmoqda`;
+    $("share-thumbs").checked = !!sh.thumbs;
+    $("share-thumbs").disabled = !sh.mine;
+    $("share-stop").classList.toggle("hidden", !sh.mine);
+  }
+  function renderSharePick() {
+    const ul = $("share-pick"); ul.replaceChildren();
+    for (const d of state.devices) {
+      const li = document.createElement("li");
+      const lab = document.createElement("label"); lab.className = "radio";
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.value = d.id;
+      lab.append(cb, document.createTextNode(" " + d.name + (d.online ? "" : " (offline)")));
+      li.appendChild(lab); ul.appendChild(li);
+    }
+  }
+  $("btn-share").addEventListener("click", () => {
+    openSheet("share-sheet");
+    $("share-tg").classList.toggle("hidden", canShare);
+    $("share-form").classList.toggle("hidden", !canShare);
+    if (!canShare && !isTelegram) {
+      $("share-tg").querySelector("p").textContent = "Bu brauzer ekran ulashishni qo'llamaydi. Kompyuterda Chrome yoki Edge'da oching.";
+      $("share-open-desktop").classList.add("hidden");
+    }
+    renderSharePick();
+  });
+  document.querySelectorAll("input[name=share-to]").forEach((r) => r.addEventListener("change", () => {
+    $("share-pick").classList.toggle("hidden", document.querySelector("input[name=share-to]:checked").value !== "some");
+  }));
+  $("share-open-desktop").addEventListener("click", () => $("btn-desktop").click());
+  $("share-start").addEventListener("click", async () => {
+    const to = document.querySelector("input[name=share-to]:checked").value;
+    const ids = [...$("share-pick").querySelectorAll("input:checked")].map((c) => Number(c.value));
+    if (to === "some" && !ids.length) { toast("O'quvchilarni tanlang"); return; }
+    const preset = document.querySelector("input[name=share-preset]:checked").value;
+    try {
+      await screenShare.start(preset);
+    } catch (e) {
+      console.warn("getDisplayMedia", e && e.name, e && e.message);
+      toast(e && e.name === "NotAllowedError" ? "Ulashishga ruxsat berilmadi" : "Ekranni olib bo'lmadi");
+      return;
+    }
+    send({ type: "share_start", targets: to === "all" ? "all" : ids, thumbs: $("share-thumbs-start").checked });
+    closeSheets();
+  });
+  $("share-stop").addEventListener("click", () => { if (screenShare) screenShare.stop("user"); else send({ type: "share_stop" }); });
+  $("share-thumbs").addEventListener("change", (e) => send({ type: "share_thumbs", on: e.target.checked }));
 
   // ------------------------------------------------------------ brauzer sessiyasi
   function showFatal(title) {

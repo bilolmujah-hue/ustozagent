@@ -16,6 +16,9 @@ MAX_FRAME_BYTES = 300 * 1024
 
 KIND_THUMB = 1
 KIND_BIG = 2
+KIND_SHARE = 3  # ustoz ekrani: ustoz brauzeri → server → agentlar (device_id=0)
+MAX_SHARE_BYTES = 600 * 1024
+AGENT_WS_MAX_SIZE = 1024 * 1024  # agent qabul qiladigan eng katta xabar (ulashish kadri + header)
 
 # Rejimlar
 MODE_IDLE = "idle"
@@ -57,7 +60,7 @@ def unpack_header(data: bytes) -> FrameHeader | None:
     if len(data) <= FRAME_HEADER_SIZE:
         return None
     version, kind, device_id, width, height = FRAME_HEADER.unpack_from(data)
-    if version != PROTOCOL_VERSION or kind not in (KIND_THUMB, KIND_BIG):
+    if version != PROTOCOL_VERSION or kind not in (KIND_THUMB, KIND_BIG, KIND_SHARE):
         return None
     return FrameHeader(kind, device_id, width, height)
 

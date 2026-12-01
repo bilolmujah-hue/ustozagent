@@ -11,8 +11,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from shared.protocol import (
-    CLOSE_AUTH, CLOSE_RATE, CLOSE_REJECTED, CLOSE_REPLACED, CLOSE_TIMEOUT, KIND_THUMB, MAX_FRAME_BYTES,
-    MODE_BIG, MODE_IDLE, MODE_THUMB, OFFLINE_AFTER_S, restamp, unpack_header,
+    CLOSE_AUTH, CLOSE_RATE, CLOSE_REJECTED, CLOSE_REPLACED, CLOSE_TIMEOUT, KIND_SHARE, KIND_THUMB, MAX_FRAME_BYTES,
+    MAX_SHARE_BYTES, MODE_BIG, MODE_IDLE, MODE_THUMB, OFFLINE_AFTER_S, restamp, unpack_header,
 )
 
 from .alerts import AlertManager, LogNotifier, Notifier, pretty_label
@@ -62,6 +62,20 @@ class TeacherSession:
     bucket: TokenBucket = field(default_factory=lambda: TokenBucket(20, 40))
 
 
+@dataclass(eq=False)
+class ShareState:
+    """Ustoz ekranini ulashish (bitta vaqtda bitta ustoz). Kadr faqat xotirada, ulashish tugasa o'chiriladi."""
+    owner: TeacherSession
+    targets: set[int] | None          # None — hammaga (dars davomida qo'shilganlar ham)
+    started_at: float
+    thumbs: bool = False              # ulashish paytida o'quvchilar thumbnail yuborishda davom etsinmi
+    frame: bytes | None = None        # oxirgi kadr: kech ulangan agent darhol ko'rsin
+    frames: int = 0
+    bytes_in: int = 0
+    showing: set[int] = field(default_factory=set)  # oynani ko'rsatayotganini tasdiqlagan agentlar
+    bucket: TokenBucket = field(default_factory=lambda: TokenBucket(6, 12))
+
+
 def normalize_name(name: str) -> str:
     return " ".join(str(name or "").split())[:64]
 
@@ -103,6 +117,7 @@ class Hub:
         self.offline_since: dict[int, float] = {}
         self.seen_in_lesson: set[int] = set()
         self.offline_notified: set[int] = set()
+        self.share: ShareState | None = None
 
     async def load(self) -> None:
         for d in await self.db.list_devices():
@@ -154,6 +169,8 @@ class Hub:
             return MODE_IDLE
         if any(t.viewing == device_id for t in self.teachers):
             return MODE_BIG
+        if self.share and not self.share.thumbs and self.share_targets(device_id):
+            return MODE_IDLE  # ustoz ekranini ko'rmoqda — trafik tejaladi
         return MODE_THUMB
 
     def recompute_modes(self) -> None:
@@ -193,6 +210,7 @@ class Hub:
             "devices": self.device_list(),
             "pending": self.pending_list(),
             "policy": self.policy,
+            "share": self.share_info(teacher),
             "server_time": self.clock(),
         }
         if teacher:
@@ -253,6 +271,7 @@ class Hub:
                 self.seen_in_lesson.add(device_id)
             s.mode = self.desired_mode(device_id)
             s.peer.send_json({"type": "approved", **self.welcome_payload(device_id)})
+            self._share_to_new_agent(s)
         self.broadcast_state()
         await self.add_event("enroll", f"✅ {info.name} qabul qilindi", device_id)
         return None
@@ -334,6 +353,7 @@ class Hub:
             self.seen_in_lesson.add(device_id)
         s.mode = self.desired_mode(device_id)
         peer.send_json({"type": "welcome", **self.welcome_payload(device_id)})
+        self._share_to_new_agent(s)
         self.broadcast_state()
         if device_id in self.offline_notified:
             self.offline_notified.discard(device_id)
@@ -362,6 +382,8 @@ class Hub:
         if self.agents.get(s.device_id) is not s:
             return  # allaqachon almashtirilgan yoki o'chirilgan
         del self.agents[s.device_id]
+        if self.share:
+            self.share.showing.discard(s.device_id)
         if self.lesson_active:
             self.offline_since[s.device_id] = self.clock() if at is None else at
         # viewing saqlanadi: agent qayta ulansa big rejim davom etadi
@@ -380,6 +402,8 @@ class Hub:
             return  # tasdiqlanmagan agentdan faqat heartbeat
         elif kind == "status":
             s.reported_locked = bool(msg.get("locked"))
+        elif kind == "share_status":
+            self._share_status(s.device_id, bool(msg.get("showing")))
         elif kind == "alert":
             if self.lesson_active:  # dars tashqarisida alert qabul qilinmaydi
                 await self.handle_agent_alert(s, msg)
@@ -394,7 +418,7 @@ class Hub:
         if not self.lesson_active:
             return "no_lesson"
         hdr = unpack_header(data)
-        if hdr is None:
+        if hdr is None or hdr.kind == KIND_SHARE:  # agent ustoz ekrani kadrini yubora olmaydi
             return "bad"
         if not s.frame_bucket.allow():
             if s.frame_bucket.violations > MAX_RATE_VIOLATIONS:
@@ -453,6 +477,8 @@ class Hub:
     def teacher_disconnected(self, ts: TeacherSession) -> None:
         if ts in self.teachers:
             self.teachers.remove(ts)
+            if self.share and self.share.owner is ts:  # ustoz brauzeri uzildi — ulashish darhol tugaydi
+                self.stop_share("teacher_left")
             self.recompute_modes()
 
     async def teacher_command(self, ts: TeacherSession, msg: dict) -> None:
@@ -483,6 +509,13 @@ class Hub:
             did = msg.get("device_id")
             ts.viewing = did if isinstance(did, int) and did in self.devices else None
             self.recompute_modes()
+        elif kind == "share_start":
+            err = self.start_share(ts, msg.get("targets"), bool(msg.get("thumbs")))
+        elif kind == "share_stop":
+            if self.share and self.share.owner is ts:
+                self.stop_share("teacher")
+        elif kind == "share_thumbs":
+            err = self.set_share_thumbs(ts, bool(msg.get("on")))
         if err:
             ts.peer.send_json({"type": "error", "message": err})
 
@@ -511,6 +544,7 @@ class Hub:
     async def stop_lesson(self, reason: str = "teacher") -> bool:
         if not self.lesson_active:
             return False
+        self.stop_share("lesson_end")
         self.lesson_started = self.lesson_ends = None
         unlocked = len(self.locked)
         self.locked.clear()
@@ -570,6 +604,120 @@ class Hub:
         self.broadcast_state()
         self._save_live()
         return len(ids), None
+
+    # ------------------------------------------------------------------ ustoz ekranini ulashish
+    def share_targets(self, device_id: int) -> bool:
+        sh = self.share
+        return bool(sh) and device_id in self.devices and (sh.targets is None or device_id in sh.targets)
+
+    def share_target_ids(self) -> list[int]:
+        """Hozir ulashishni olishi kerak bo'lgan online (tasdiqlangan) agentlar."""
+        return [did for did in self.agents if self.share_targets(did)]
+
+    def share_info(self, teacher: Teacher | None = None) -> dict:
+        sh = self.share
+        if not sh:
+            return {"active": False}
+        online = self.share_target_ids()
+        return {
+            "active": True, "mine": bool(teacher) and sh.owner.teacher is teacher,
+            "owner": sh.owner.teacher.name, "targets": "all" if sh.targets is None else sorted(sh.targets),
+            "thumbs": sh.thumbs, "started_at": sh.started_at,
+            "online": len(online), "viewers": len(sh.showing.intersection(online)),
+        }
+
+    def _share_to_new_agent(self, s: AgentSession) -> None:
+        if self.share and self.share_targets(s.device_id):
+            s.peer.send_json({"type": "share", "active": True})
+            if self.share.frame:
+                s.peer.send_share(self.share.frame)
+
+    def start_share(self, ts: TeacherSession, targets, thumbs: bool = False) -> str | None:
+        """targets: "all" yoki device_id ro'yxati. Ulashish davom etayotganda qayta chaqirilsa — maqsadlar yangilanadi."""
+        if not self.lesson_active:
+            return "Avval darsni boshlang"
+        if self.share and self.share.owner is not ts:
+            return f"{self.share.owner.teacher.name} ekranini ulashmoqda"
+        if targets in (None, "all"):
+            new_targets = None
+        elif isinstance(targets, list) and all(isinstance(x, int) for x in targets):
+            new_targets = {x for x in targets if x in self.devices}
+            if not new_targets:
+                return "Hech kim tanlanmagan"
+        else:
+            return "Noto'g'ri ro'yxat"
+        before = set(self.share_target_ids()) if self.share else set()
+        if self.share is None:
+            self.share = ShareState(ts, new_targets, started_at=self.clock(), thumbs=thumbs)
+            who = "hammaga" if new_targets is None else f"{len(new_targets)} ta o'quvchiga"
+            self.alerts.spawn(self.add_event("share", f"📺 {ts.teacher.name} ekranini ulashmoqda ({who})"))
+        else:
+            self.share.targets, self.share.thumbs = new_targets, thumbs
+        after = set(self.share_target_ids())
+        for did in after - before:
+            self._share_to_new_agent(self.agents[did])
+        for did in before - after:
+            self.agents[did].peer.send_json({"type": "share", "active": False})
+            self.share.showing.discard(did)
+        self.recompute_modes()
+        self.broadcast_state()
+        return None
+
+    def stop_share(self, reason: str = "teacher") -> bool:
+        """reason: teacher | teacher_left | lesson_end | bot. Hamma agentda oyna darhol yopiladi."""
+        sh = self.share
+        if sh is None:
+            return False
+        self.share = None  # avval holat: recompute_modes thumb ga qaytarsin
+        for s in self.agents.values():
+            s.peer.send_json({"type": "share", "active": False})
+        self.recompute_modes()
+        self.broadcast_state()
+        mins = max(1, round((self.clock() - sh.started_at) / 60))
+        why = {"teacher_left": " (ustoz brauzeri uzildi)", "lesson_end": " (dars tugadi)",
+               "bot": " (bot orqali to'xtatildi)"}.get(reason, "")
+        self.alerts.spawn(self.add_event("share", f"📺 Ekran ulashish tugadi — {mins} daq.{why}"))
+        return True
+
+    def set_share_thumbs(self, ts: TeacherSession, on: bool) -> str | None:
+        if not self.share or self.share.owner is not ts:
+            return "Ulashish yo'q"
+        self.share.thumbs = on
+        self.recompute_modes()
+        self.broadcast_state()
+        return None
+
+    def teacher_frame(self, ts: TeacherSession, data: bytes) -> str:
+        """Ustoz brauzeridan kelgan ekran kadri → maqsad agentlarga (diskka yozilmaydi)."""
+        ts.last_seen = self.clock()
+        sh = self.share
+        if not sh or sh.owner is not ts or not self.lesson_active:
+            return "no_share"
+        if len(data) > MAX_SHARE_BYTES:
+            return "too_big"
+        hdr = unpack_header(data)
+        if hdr is None or hdr.kind != KIND_SHARE:
+            return "bad"
+        if not sh.bucket.allow():
+            return "rate"
+        sh.frame = data if hdr.device_id == 0 else restamp(data, 0)
+        sh.frames += 1
+        sh.bytes_in += len(data)
+        for did in self.share_target_ids():
+            self.agents[did].peer.send_share(sh.frame)
+        return "ok"
+
+    def _share_status(self, device_id: int, showing: bool) -> None:
+        sh = self.share
+        if not sh:
+            return
+        before = len(sh.showing)
+        if showing and self.share_targets(device_id):
+            sh.showing.add(device_id)
+        else:
+            sh.showing.discard(device_id)
+        if len(sh.showing) != before:
+            self.broadcast_state()
 
     # ------------------------------------------------------------------ davriy tekshiruv
     async def tick(self) -> None:

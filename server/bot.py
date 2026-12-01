@@ -29,6 +29,7 @@ BOT_COMMANDS = [
     BotCommand(command="hammasini_och", description="Hammasini ochish"),
     BotCommand(command="havola", description="O'quvchilar uchun yuklab olish havolasi + QR"),
     BotCommand(command="panel", description="Panelni kompyuter brauzerida ochish (bir martalik havola)"),
+    BotCommand(command="ulashish_toxtat", description="Ekran ulashishni favqulodda to'xtatish"),
     BotCommand(command="start", description="Panelni ochish"),
 ]
 
@@ -121,6 +122,10 @@ def build_router(hub: Hub, settings: Settings, web_auth=None) -> Router:
     @router.message(Command("dars_boshla"))
     async def lesson_start(m: Message) -> None:
         await m.answer(await cmd.start_lesson_command(hub, m.from_user.full_name), reply_markup=_panel_kb(settings))
+
+    @router.message(Command("ulashish_toxtat"))
+    async def share_stop(m: Message) -> None:
+        await m.answer(await cmd.stop_share_command(hub))
 
     @router.message(Command("dars_tugat"))
     async def lesson_stop(m: Message) -> None:

@@ -76,6 +76,9 @@ class Teacher:
     async def send(self, **msg):
         await self.ws.send(json.dumps(msg))
 
+    async def send_frame(self, data: bytes):
+        await self.ws.send(data)
+
     async def close(self):
         await self.ws.close()
         self.task.cancel()
@@ -179,6 +182,40 @@ async def scenario(base: str, ws_base: str, restart_server) -> None:
     await t.send(type="view", device_id=None)
     await wait_for(lambda: client0.mode == P.MODE_THUMB, 3, "thumb ga qaytmadi")
     ok("katta ko'rinish yopildi: target thumb ga qaytdi")
+
+    # ustoz ekranini ulashish: hammaga → kadrlar agentlarga, thumbnail to'xtaydi; to'xtatish; tanlanganlarga
+    def share_jpeg(i: int) -> bytes:
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (1600, 900), (40 + i * 20, 60, 90)).save(buf, "JPEG", quality=65)
+        return P.pack_frame(P.KIND_SHARE, 0, 1600, 900, buf.getvalue())
+    await t.send(type="share_start", targets="all")
+    await wait_for(lambda: all(p.share for p, _ in agents), 5, "ustoz ekrani oynasi ochilmadi")
+    await wait_for(lambda: all(c.mode == P.MODE_IDLE for _, c in agents), 3, "ulashishda thumbnail to'xtamadi")
+    await wait_for(lambda: t.state["share"].get("viewers") == COUNT, 3, "ko'rayotganlar soni panelga kelmadi")
+    for i in range(3):
+        await t.send_frame(share_jpeg(i))
+        await asyncio.sleep(0.3)
+    await wait_for(lambda: all(p.share_frames for p, _ in agents), 5, "ustoz kadri agentlarga yetmadi")
+    t4 = time.monotonic()
+    await asyncio.sleep(3)
+    assert not t.frames_since(t4, P.KIND_THUMB), "ulashish paytida thumbnail keldi"
+    ok(f"ekran ulashish: {COUNT} ta notebookda oyna ochildi, kadrlar yetdi, thumbnail to'xtadi (trafik tejaldi)")
+    await t.send(type="share_thumbs", on=True)
+    await wait_for(lambda: all(c.mode == P.MODE_THUMB for _, c in agents), 3, "thumbnail yoqilmadi")
+    await t.send(type="share_stop")
+    await wait_for(lambda: not any(p.share for p, _ in agents), 3, "to'xtatilganda oyna yopilmadi")
+    ok("ulashish to'xtatildi: hamma notebookda oyna darhol yopildi, thumb rejim qaytdi")
+    t_sh = Teacher(ws_base + "/ws/teacher")
+    await t_sh.open()
+    await t_sh.send(type="share_start", targets=[ids[1]])
+    await wait_for(lambda: agents[1][0].share, 3, "tanlangan o'quvchida oyna ochilmadi")
+    await asyncio.sleep(0.5)
+    assert not any(p.share for p, _ in agents[2:]) and not agents[0][0].share, "tanlanmaganlarda oyna ochildi"
+    await t_sh.close()  # ustoz brauzeri uzildi
+    await wait_for(lambda: not agents[1][0].share, 5, "ustoz uzilganda oyna yopilmadi")
+    ok("tanlangan o'quvchiga ulashish ishladi; ustoz brauzeri uzilganda oyna darhol yopildi")
 
     # ilova nazorati: blocklist (faol oyna + fondagi jarayon), dedupe, whitelist
     def alerts_for(did, since_n=0):

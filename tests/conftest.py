@@ -48,6 +48,7 @@ class FakePeer:
     def __init__(self):
         self.json: list[dict] = []
         self.frames: list[bytes] = []
+        self.shares: list[bytes] = []
         self.closed = False
         self.close_code: int | None = None
 
@@ -60,6 +61,10 @@ class FakePeer:
             return False
         self.frames.append(data)
         return True
+
+    def send_share(self, data: bytes) -> None:
+        if not self.closed:
+            self.shares.append(data)
 
     def close(self, code: int = 1000, reason: str = "") -> None:
         if not self.closed:

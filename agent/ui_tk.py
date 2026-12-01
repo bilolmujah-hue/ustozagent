@@ -55,7 +55,11 @@ class TkUI:
         self.lesson = False
         self.connected = False
         self.name = ""
-        self.enroll_window: tk.Toplevel | None = None
+        self.enroll_window = None
+        from .ui_share import ShareView
+        self.share = ShareView(self.root, self._monitors, self.call)
+        self.share_on = False      # ustoz ekrani ko'rsatilmoqda (boshqa oqimdan o'qiladi)
+        self._enforcing = False
         self.root.after(100, self._drain)
         self.root.after(1500, self._keep_on_top)
 
@@ -74,6 +78,19 @@ class TkUI:
 
     def set_name(self, name: str) -> None:
         self.call(setattr, self, "name", name)
+
+    def set_share(self, active: bool) -> None:
+        self.share_on = active
+        self.call(self._set_share, active)
+
+    def share_frame(self, jpeg: bytes) -> None:
+        """Tarmoq oqimidan: dekodlash ishchi oqimda, ko'rsatish Tk oqimida."""
+        if self.share_on:
+            self.share.decoder.submit(jpeg)
+
+    @property
+    def share_windows(self) -> list:
+        return self.share.windows
 
     def quit(self) -> None:
         self.call(self.root.quit)
@@ -114,7 +131,21 @@ class TkUI:
             self._show_indicator()
         else:
             self._hide_indicator()
+            self._set_share(False)
             self._apply_lock(False)
+
+    # ---------------------------------------------------------------- ustoz ekrani
+    def _set_share(self, active: bool) -> None:
+        self.share_on = active
+        if active == self.share.active:
+            return
+        log.info("share=%s", active)
+        if active:
+            self.share.open()
+        else:
+            self.share.close()
+        self._update_keyhook()
+        self._enforce()
 
     # ---------------------------------------------------------------- belgi
     def _show_indicator(self) -> None:
@@ -169,10 +200,19 @@ class TkUI:
         log.info("lock=%s", locked)
         if locked:
             self._show_lock()
-            self._keyhook().start()
         else:
-            self._keyhook().stop()
             self._hide_lock()
+        self._update_keyhook()
+        self._enforce()
+
+    def _update_keyhook(self) -> None:
+        """Win, Alt+Tab, Alt+F4... bloklash yoki ustoz ekrani paytida ushlanadi."""
+        need = self.locked or self.share.active
+        hook = self._keyhook()
+        if need and not getattr(hook, "active", False):
+            hook.start()
+        elif not need:
+            hook.stop()
 
     def _keyhook(self):
         if not hasattr(self, "_blocker"):
@@ -216,22 +256,35 @@ class TkUI:
             for w in (win, box):
                 w.bind("<Button>", lambda e: "break")
             self.lock_windows.append(win)
-        self._enforce_lock()
 
-    def _enforce_lock(self) -> None:
-        """Fokusni qaytarib olish va doim tepada turish (har 300 ms)."""
-        if not self.locked or not self.lock_windows:
+    def _enforce(self) -> None:
+        """Fokusni qaytarib olish va doim tepada turish (har 300 ms).
+        Tartib (pastdan): ustoz ekrani → bloklash → "Dars nazorati" belgisi."""
+        active = (self.locked and self.lock_windows) or self.share.active
+        if not active:
+            self._enforcing = False
+            return
+        if not self._enforcing:
+            self._enforcing = True
+            self.root.after(300, self._enforce_tick)
+
+    def _enforce_tick(self) -> None:
+        if not ((self.locked and self.lock_windows) or self.share.active):
+            self._enforcing = False
             return
         try:
+            self.share.lift()
             for win in self.lock_windows:
                 win.attributes("-topmost", True)
                 win.lift()
-            if self.indicator is not None:  # belgi bloklash oynasi ustida ham ko'rinib tursin
+            if self.indicator is not None:  # belgi har doim ko'rinib tursin
                 self.indicator.lift()
-            self.lock_windows[0].focus_force()
+            top = self.lock_windows[0] if self.lock_windows else (self.share.windows or [None])[0]
+            if top is not None:
+                top.focus_force()
         except tk.TclError:
             pass
-        self.root.after(300, self._enforce_lock)
+        self.root.after(300, self._enforce_tick)
 
     def _hide_lock(self) -> None:
         for win in self.lock_windows:

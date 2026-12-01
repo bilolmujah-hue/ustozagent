@@ -125,6 +125,7 @@ async def teacher_ws(ws: WebSocket) -> None:
     session = hub.teacher_connected(peer, teacher, events)
     log.info("ustoz ulandi: %s", teacher.id)
     try:
-        await _pump(ws, peer, lambda m: hub.teacher_command(session, m), None)
+        # binary: ustoz ekrani kadrlari (ulashish paytida)
+        await _pump(ws, peer, lambda m: hub.teacher_command(session, m), lambda b: hub.teacher_frame(session, b))
     finally:
         hub.teacher_disconnected(session)
