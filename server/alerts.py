@@ -1,0 +1,109 @@
+"""Alertlar: dedupe (bir xil alert 60 s ichida qayta yuborilmaydi) va yig'ish
+(bir turdagi alertlar 1 daqiqada 5 tadan oshsa, qolganlari bitta xabarga yig'iladi)."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import Protocol
+
+log = logging.getLogger(__name__)
+
+LABELS = {
+    "youtube": "YouTube", "roblox": "Roblox", "minecraft": "Minecraft", "steam": "Steam",
+    "epic games": "Epic Games", "tiktok": "TikTok", "instagram": "Instagram", "telegram": "Telegram",
+    "discord": "Discord", "facebook": "Facebook", "vk": "VK", "twitch": "Twitch", "netflix": "Netflix",
+    ".io": ".io o'yini",
+}
+
+
+def pretty_label(match: str) -> str:
+    m = (match or "").strip()
+    return LABELS.get(m.lower(), m[:1].upper() + m[1:] if m else "Taqiqlangan ilova")
+
+
+class Notifier(Protocol):
+    async def alert(self, text: str, device_id: int | None) -> None: ...
+    async def info(self, text: str) -> None: ...
+
+
+class LogNotifier:
+    """Bot tokeni yo'q bo'lganda (lokal) — faqat logga yozadi."""
+
+    async def alert(self, text: str, device_id: int | None) -> None:
+        log.info("[ALERT] %s", text)
+
+    async def info(self, text: str) -> None:
+        log.info("[INFO] %s", text)
+
+
+class AlertManager:
+    def __init__(self, notifier: Notifier, clock=time.time, dedupe_s: float = 60,
+                 burst_limit: int = 5, window_s: float = 60):
+        self.notifier = notifier
+        self.clock = clock
+        self.dedupe_s, self.burst_limit, self.window_s = dedupe_s, burst_limit, window_s
+        self.last_seen: dict[tuple, float] = {}
+        self.windows: dict[str, list] = {}       # kind -> [boshlanish, soni]
+        self.pending: dict[str, list[str]] = {}  # kind -> yig'ilgan matnlar
+        self.tasks: set[asyncio.Task] = set()
+
+    def accept(self, key: tuple) -> bool:
+        """Dedupe: shu kalit 60 s ichida bo'lgan bo'lsa False."""
+        now = self.clock()
+        last = self.last_seen.get(key)
+        if last is not None and now - last < self.dedupe_s:
+            return False
+        self.last_seen[key] = now
+        if len(self.last_seen) > 2000:  # eski yozuvlarni tozalash
+            self.last_seen = {k: t for k, t in self.last_seen.items() if now - t < self.dedupe_s}
+        return True
+
+    def submit(self, kind: str, text: str, device_id: int | None) -> None:
+        now = self.clock()
+        win = self.windows.get(kind)
+        if win is None or now - win[0] >= self.window_s:
+            self._flush_kind(kind)
+            win = self.windows[kind] = [now, 0]
+        win[1] += 1
+        if win[1] <= self.burst_limit:
+            self.spawn(self.notifier.alert(text, device_id))
+        else:
+            self.pending.setdefault(kind, []).append(text)
+
+    def flush(self, force: bool = False) -> None:
+        now = self.clock()
+        for kind in list(self.pending):
+            win = self.windows.get(kind)
+            if force or win is None or now - win[0] >= self.window_s:
+                self._flush_kind(kind)
+
+    def _flush_kind(self, kind: str) -> None:
+        items = self.pending.pop(kind, None)
+        if not items:
+            return
+        lines = "\n".join("• " + t.removeprefix("⚠️ ") for t in items[:30])
+        more = f"\n… va yana {len(items) - 30} ta" if len(items) > 30 else ""
+        self.spawn(self.notifier.info(f"⚠️ Oxirgi daqiqada yana {len(items)} ta ogohlantirish:\n{lines}{more}"))
+
+    def reset(self) -> None:
+        self.flush(force=True)
+        self.last_seen.clear()
+        self.windows.clear()
+
+    def spawn(self, coro) -> None:
+        task = asyncio.get_running_loop().create_task(self._safe(coro))
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    @staticmethod
+    async def _safe(coro) -> None:
+        try:
+            await coro
+        except Exception:
+            log.exception("Telegram xabar yuborilmadi")
+
+    async def drain(self) -> None:
+        """Testlar uchun: navbatdagi yuborishlarni kutish."""
+        while self.tasks:
+            await asyncio.gather(*list(self.tasks), return_exceptions=True)

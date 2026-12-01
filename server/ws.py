@@ -1,0 +1,127 @@
+"""WebSocket handlerlari: /ws/agent va /ws/teacher."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+
+from fastapi import WebSocket, WebSocketDisconnect
+
+from shared.protocol import CLOSE_AUTH, CLOSE_RATE
+
+from .auth import authenticate_teacher, client_ip
+from .peers import WsPeer
+
+log = logging.getLogger(__name__)
+
+AUTH_TIMEOUT_S = 10
+
+
+async def _first_json(ws: WebSocket) -> dict | None:
+    try:
+        msg = await asyncio.wait_for(ws.receive(), AUTH_TIMEOUT_S)
+    except (asyncio.TimeoutError, WebSocketDisconnect, RuntimeError):
+        return None
+    text = msg.get("text")
+    if not text or len(text) > 8192:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+async def _pump(ws: WebSocket, peer: WsPeer, on_text, on_bytes) -> None:
+    """Kiruvchi xabarlarni o'qish sikli; writer parallel ishlaydi."""
+    writer = asyncio.create_task(peer.writer())
+    try:
+        while not peer.closed:
+            msg = await ws.receive()
+            if msg["type"] == "websocket.disconnect":
+                break
+            data = msg.get("bytes")
+            if data is not None:
+                if on_bytes:
+                    on_bytes(data)
+                continue
+            text = msg.get("text")
+            if text is None or len(text) > 64 * 1024:
+                continue
+            try:
+                obj = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(obj, dict):
+                await on_text(obj)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        if peer.closed and not writer.done():
+            # close kadrini yuborishga ulgursin
+            with contextlib.suppress(asyncio.TimeoutError, Exception):
+                await asyncio.wait_for(asyncio.shield(writer), 2)
+        writer.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await writer
+
+
+async def agent_ws(ws: WebSocket) -> None:
+    app = ws.app
+    hub, settings, tracker = app.state.hub, app.state.settings, app.state.auth_tracker
+    ip = client_ip(ws.headers, ws.client.host if ws.client else None, settings.trust_proxy)
+    await ws.accept()
+    if tracker.is_banned(ip):
+        await ws.close(CLOSE_RATE, "banned")
+        return
+    hello = await _first_json(ws)
+    ok = False
+    if hello and hello.get("type") == "hello":
+        ok = await hub.authenticate_agent(hello.get("device_id"), hello.get("token"))
+    if not ok:
+        tracker.fail(ip)
+        with contextlib.suppress(Exception):
+            await ws.close(CLOSE_AUTH, "auth")
+        return
+    device_id = hello["device_id"]
+    platform = str(hello.get("platform") or "windows")[:16]
+    peer = WsPeer(ws)
+    session = hub.agent_connected(device_id, peer, platform, ip)
+    with contextlib.suppress(Exception):
+        await hub.db.touch_device(device_id, platform)
+    log.info("agent ulandi: %s (%s) %s", device_id, hub.name_of(device_id), ip)
+    try:
+        await _pump(ws, peer, lambda m: hub.agent_text(session, m), lambda b: hub.agent_frame(session, b))
+    finally:
+        hub.agent_disconnected(session)
+        log.info("agent uzildi: %s", device_id)
+
+
+async def teacher_ws(ws: WebSocket) -> None:
+    app = ws.app
+    hub, settings, tracker = app.state.hub, app.state.settings, app.state.auth_tracker
+    raw_host = ws.client.host if ws.client else None
+    ip = client_ip(ws.headers, raw_host, settings.trust_proxy)
+    await ws.accept()
+    if tracker.is_banned(ip):
+        await ws.close(CLOSE_RATE, "banned")
+        return
+    first = await _first_json(ws)
+    teacher = None
+    if first and first.get("type") == "auth":
+        teacher = authenticate_teacher(str(first.get("init_data") or ""), raw_host, settings)
+    if not teacher:
+        tracker.fail(ip)
+        with contextlib.suppress(Exception):
+            await ws.send_json({"type": "error", "message": "Ruxsat yo'q", "fatal": True})
+            await ws.close(CLOSE_AUTH, "auth")
+        return
+    peer = WsPeer(ws)
+    events = await hub.db.recent_events(50)
+    session = hub.teacher_connected(peer, teacher, events)
+    log.info("ustoz ulandi: %s", teacher.id)
+    try:
+        await _pump(ws, peer, lambda m: hub.teacher_command(session, m), None)
+    finally:
+        hub.teacher_disconnected(session)

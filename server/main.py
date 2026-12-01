@@ -1,0 +1,94 @@
+"""FastAPI ilovasi: WebSocket, REST, panel static, bot polling — bitta jarayonda."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import api
+from .alerts import LogNotifier, Notifier
+from .auth import FailedAuthTracker
+from .config import Settings
+from .db import Database
+from .hub import Hub
+from .ws import agent_ws, teacher_ws
+
+log = logging.getLogger("server")
+
+PANEL_DIR = Path(__file__).resolve().parent.parent / "panel"
+TICK_S = 2.0
+
+
+async def _tick_loop(hub: Hub, tracker: FailedAuthTracker) -> None:
+    while True:
+        await asyncio.sleep(TICK_S)
+        try:
+            await hub.tick()
+            tracker.cleanup()
+        except Exception:
+            log.exception("tick xatosi")
+
+
+def create_app(settings: Settings | None = None, notifier: Notifier | None = None,
+               start_bot: bool = True) -> FastAPI:
+    settings = settings or Settings.from_env()
+    logging.basicConfig(level=getattr(logging, settings.log_level, logging.INFO),
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        db = Database(settings.database_path)
+        await db.open()
+        runner = None
+        used_notifier = notifier
+        if used_notifier is None:
+            if start_bot and settings.bot_token:
+                from .bot import BotRunner
+                runner = BotRunner(settings)
+                used_notifier = runner.notifier
+            else:
+                log.warning("BOT_TOKEN yo'q — Telegram xabarlari faqat logga yoziladi")
+                used_notifier = LogNotifier()
+        hub = Hub(db, settings, used_notifier)
+        await hub.load()
+        tracker = FailedAuthTracker()
+        app.state.settings, app.state.hub, app.state.db, app.state.auth_tracker = settings, hub, db, tracker
+        if settings.bypass_allowed:
+            log.warning("DEV_TEACHER_BYPASS yoqilgan — faqat localhost uchun! Productionda ishlatmang.")
+        if not settings.enroll_code:
+            log.warning("ENROLL_CODE bo'sh — yangi qurilmalar ro'yxatdan o'ta olmaydi")
+        if runner:
+            runner.attach(hub)
+            await runner.start()
+        ticker = asyncio.create_task(_tick_loop(hub, tracker))
+        try:
+            yield
+        finally:
+            ticker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await ticker
+            await hub.shutdown()
+            if runner:
+                await runner.stop()
+            await db.close()
+
+    app = FastAPI(title="Sinf nazorat", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.include_router(api.router)
+    app.add_api_websocket_route("/ws/agent", agent_ws)
+    app.add_api_websocket_route("/ws/teacher", teacher_ws)
+
+    @app.get("/", include_in_schema=False)
+    async def root() -> RedirectResponse:
+        return RedirectResponse("/panel/")
+
+    app.mount("/panel", StaticFiles(directory=PANEL_DIR, html=True), name="panel")
+    return app
+
+
+app = create_app()
