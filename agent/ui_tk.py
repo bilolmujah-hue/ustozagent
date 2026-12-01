@@ -10,7 +10,6 @@ import queue
 import sys
 import threading
 import tkinter as tk
-from tkinter import ttk
 from typing import Callable
 
 log = logging.getLogger("agent.ui")
@@ -248,78 +247,6 @@ class TkUI:
         """submit(server, name, code) ishchi oqimda chaqiriladi; xato bo'lsa Exception(matn) tashlaydi."""
         if self.enroll_window is not None:
             return
-        win = tk.Toplevel(self.root)
-        self.enroll_window = win
-        win.title("Sinf nazorat — ro'yxatdan o'tish")
-        win.resizable(False, False)
-        win.attributes("-topmost", True)
-        body = ttk.Frame(win, padding=18)
-        body.pack(fill="both", expand=True)
-
-        ttk.Label(body, text="Sinf nazorat", font=("Segoe UI", 14, "bold")).pack(anchor="w")
-        ttk.Label(body, text=("Bu dastur faqat dars vaqtida ishlaydi: ustoz ekraningizni ko'radi va\n"
-                              "kerak bo'lsa notebookni bloklaydi. Dars vaqtida ekran burchagida\n"
-                              "qizil ● \"Dars nazorati yoqilgan\" belgisi turadi."),
-                  foreground="#555").pack(anchor="w", pady=(4, 12))
-        if message:
-            ttk.Label(body, text=message, foreground="#c62828").pack(anchor="w", pady=(0, 8))
-
-        server_var = tk.StringVar(value=server)
-        name_var = tk.StringVar()
-        code_var = tk.StringVar()
-        if ask_server:
-            ttk.Label(body, text="Server manzili").pack(anchor="w")
-            ttk.Entry(body, textvariable=server_var, width=42).pack(fill="x", pady=(0, 8))
-        ttk.Label(body, text="Ism familiya yoki notebook raqami").pack(anchor="w")
-        name_entry = ttk.Entry(body, textvariable=name_var, width=42)
-        name_entry.pack(fill="x", pady=(0, 8))
-        ttk.Label(body, text="Ro'yxatdan o'tish kodi (ixtiyoriy — bo'sh bo'lsa ustoz tasdiqlaydi)").pack(anchor="w")
-        ttk.Entry(body, textvariable=code_var, width=42, show="•").pack(fill="x", pady=(0, 12))
-        status = ttk.Label(body, text="", foreground="#c62828", wraplength=360)
-        status.pack(anchor="w")
-        button = ttk.Button(body, text="Ro'yxatdan o'tish")
-        button.pack(anchor="e", pady=(8, 0))
-
-        def done_ok(result: dict, srv: str) -> None:
-            on_success(result, srv)
-            if result.get("status") == "pending":
-                # so'rov ustozga ketdi: xabarni ko'rsatib, oynani o'zi yopamiz
-                for w in body.winfo_children():
-                    w.destroy()
-                ttk.Label(body, text="✅ So'rov yuborildi", font=("Segoe UI", 14, "bold")).pack(anchor="w")
-                ttk.Label(body, text=("Ustoz tasdiqlagach dastur o'zi ishlaydi.\n"
-                                      "Bu oynani yopishingiz mumkin."), foreground="#555").pack(anchor="w", pady=(6, 0))
-                win.protocol("WM_DELETE_WINDOW", win.destroy)
-                win.after(6000, lambda: win.winfo_exists() and win.destroy())
-            else:
-                win.destroy()
-            self.enroll_window = None
-
-        def done_err(text: str) -> None:
-            status.configure(text=text)
-            button.state(["!disabled"])
-
-        def go(*_):
-            srv, name, code = server_var.get().strip(), name_var.get().strip(), code_var.get().strip()
-            if not name or (ask_server and not srv):
-                status.configure(text="Ism-familiyangizni yozing")
-                return
-            button.state(["disabled"])
-            status.configure(text="Tekshirilmoqda...", foreground="#555")
-
-            def work():
-                try:
-                    res = submit(srv, name, code)
-                    self.call(done_ok, res, srv)
-                except Exception as e:  # EnrollError matni foydalanuvchiga
-                    self.call(lambda t=str(e): (status.configure(foreground="#c62828"), done_err(t)))
-
-            threading.Thread(target=work, daemon=True).start()
-
-        button.configure(command=go)
-        win.bind("<Return>", go)
-        win.protocol("WM_DELETE_WINDOW", self.root.quit)  # yopilsa dastur chiqadi
-        win.update_idletasks()
-        sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
-        win.geometry(f"+{(sw - win.winfo_reqwidth()) // 2}+{(sh - win.winfo_reqheight()) // 3}")
-        name_entry.focus_force()
+        from .ui_enroll import EnrollWindow
+        self.enroll_window = EnrollWindow(self, server, ask_server, submit, on_success,
+                                          on_close=self.root.quit, message=message)  # yopilsa dastur chiqadi

@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from .auth import Teacher, authenticate_teacher, client_ip, code_matches, hash_token, new_token
-from .download import download_url, invite_text, qr_png
+from .download import download_url, invite_text, qr_png, safe_error
 from .hub import normalize_name
 
 router = APIRouter()
@@ -126,6 +126,15 @@ async def download(request: Request):
     return FileResponse(cached.path, filename="SinfNazorat.exe",
                         media_type="application/vnd.microsoft.portable-executable",
                         headers={"Cache-Control": "no-store", "X-Agent-Version": cached.tag})
+
+
+@router.get("/download/info")
+async def download_info(request: Request) -> dict:
+    """Ochiq: qaysi versiya tarqatilyapti (o'rnatishdan oldin va release'dan keyin tekshirish uchun)."""
+    downloads = request.app.state.downloads
+    cached = await downloads.latest()
+    return {"version": cached.tag if cached else None, "ready": cached is not None,
+            "configured": downloads.configured, "error": safe_error(downloads.last_error)}
 
 
 @router.get("/d", include_in_schema=False)

@@ -1,6 +1,6 @@
 # v* tag push qilinganda: Windows agent .exe yig'iladi, tekshiriladi va GitHub Releases ga qo'yiladi.
 #   git tag v0.2.0 && git push origin v0.2.0
-# Secret: AGENT_SERVER_URL (masalan https://sinf.up.railway.app) — .exe ichiga yoziladi.
+# Server manzili .exe ichiga yoziladi: secret AGENT_SERVER_URL → repo variable AGENT_SERVER_URL → production domeni.
 name: release-windows-agent
 
 on:
@@ -34,14 +34,17 @@ jobs:
       - name: build_info (server manzili + versiya)
         shell: python
         env:
-          AGENT_SERVER_URL: ${{ secrets.AGENT_SERVER_URL }}
+          # secret → repo o'zgaruvchisi → standart production domeni (bo'sh qolsa o'quvchidan manzil so'ralardi)
+          AGENT_SERVER_URL: ${{ secrets.AGENT_SERVER_URL || vars.AGENT_SERVER_URL || 'https://ustozagent-production.up.railway.app' }}
         run: |
-          import os
+          import os, sys
           ref = os.environ.get("GITHUB_REF_NAME", "")
           version = ref[1:] if ref.startswith("v") else "dev-" + os.environ["GITHUB_SHA"][:7]
           url = os.environ.get("AGENT_SERVER_URL", "").strip().rstrip("/")
-          if not url:
-              print("::warning::AGENT_SERVER_URL secret yo'q — agent birinchi ishga tushganda server manzilini so'raydi")
+          if not url.startswith("https://"):
+              print(f"::error::AGENT_SERVER_URL noto'g'ri: {url!r} (https://... bo'lishi shart)")
+              sys.exit(1)
+          print(f"server: {url}, versiya: {version}")
           with open("agent/build_info.py", "w", encoding="utf-8") as f:
               f.write(f'"""CI yozgan fayl."""\nSERVER_URL = {url!r}\nVERSION = {version!r}\n')
           with open(os.environ["GITHUB_ENV"], "a") as f:
@@ -56,8 +59,14 @@ jobs:
       - name: Selftest (.exe ichidagi modullar)
         run: |
           $p = Start-Process -FilePath build/dist/SinfNazorat.exe -ArgumentList "--selftest" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { Get-Content "$env:LOCALAPPDATA/SinfNazorat/agent.log" -ErrorAction SilentlyContinue; exit 1 }
-          Get-Content "$env:LOCALAPPDATA/SinfNazorat/agent.log" -Tail 3
+          $log = Get-Content "$env:LOCALAPPDATA/SinfNazorat/agent.log" -ErrorAction SilentlyContinue
+          $log | Select-Object -Last 3
+          if ($p.ExitCode -ne 0) { exit 1 }
+          # .exe ichida server manzili va versiya to'g'ri yozilganini tekshirish
+          $line = $log | Where-Object { $_ -match "selftest OK" } | Select-Object -Last 1
+          if ($line -notmatch [regex]::Escape("server=$env:AGENT_URL") -or $line -notmatch [regex]::Escape("($env:AGENT_VERSION)")) {
+            Write-Host "::error::.exe ichidagi server/versiya noto'g'ri: $line"; exit 1
+          }
 
       - name: Paket (zip)
         run: |

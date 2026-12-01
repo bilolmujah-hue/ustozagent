@@ -115,14 +115,14 @@ def selftest() -> int:
     import PIL.Image  # noqa: F401
     import websockets  # noqa: F401
 
-    from . import capture, client, enroll as _enroll, policy, ui_tk  # noqa: F401
+    from . import capture, client, enroll as _enroll, policy, ui_enroll, ui_theme, ui_tk, ui_widgets  # noqa: F401
     if sys.platform == "win32":
         import psutil  # noqa: F401
         import win32gui  # noqa: F401
 
         from .windows import apps, keyhook  # noqa: F401
         apps.WindowsApps()
-    log.info("selftest OK (%s)", build_info.VERSION)
+    log.info("selftest OK (%s) server=%s", build_info.VERSION, build_info.SERVER_URL or "-")
     return 0
 
 

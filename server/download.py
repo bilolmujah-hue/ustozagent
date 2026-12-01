@@ -11,6 +11,7 @@ import asyncio
 import io
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -119,6 +120,13 @@ class AgentDownloads:
                     old.unlink(missing_ok=True)
             self.current = CachedExe(target, safe_tag, size)
             log.info("agent %s keshlandi (%d KB)", safe_tag, size // 1024)
+
+
+def safe_error(text: str) -> str | None:
+    """Ochiq endpoint uchun: URL va repo nomisiz qisqa xato matni."""
+    if not text:
+        return None
+    return re.sub(r"https?://\S+", "<url>", text)[:160]
 
 
 # ---------------------------------------------------------------- havola, QR, taklif matni

@@ -93,6 +93,15 @@ def test_endpoints(tmp_path):
         assert inv["ready"] and inv["version"] == "v1.0.0" and inv["url"].endswith("/download")
         # kesh Volume (DATABASE_PATH yonida) da
         assert (tmp_path / "agent" / "SinfNazorat-v1.0.0.exe").exists()
+        assert r.headers["x-agent-version"] == "v1.0.0"
+        info = c.get("/download/info").json()  # ochiq: qaysi versiya tarqatilyapti
+        assert info == {"version": "v1.0.0", "ready": True, "configured": True, "error": None}
+
+
+def test_safe_error_hides_urls():
+    assert D.safe_error("") is None
+    out = D.safe_error("Client error '404' for url 'https://api.github.com/repos/a/b/releases/latest'")
+    assert "github.com" not in out and "<url>" in out
 
 
 def test_download_not_configured(tmp_path):
