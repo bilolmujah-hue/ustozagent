@@ -15,6 +15,10 @@ Har sessiya boshida avval `docs/SPEC.md` (to'liq topshiriq) va `docs/ARCHITECTUR
 - E2E simulyatsiya: `.venv/Scripts/python tools/e2e_check.py` (server + 5 soxta agent + soxta ustoz)
 - Lokal ishga tushirish: `tools/run_local.bat` (yoki `tools/run_local.sh`), panel: http://127.0.0.1:8000/panel/
 - Agent (dev): `.venv/Scripts/python -m agent --server http://127.0.0.1:8000`
+- Bloklash oynasi testi (Windows, 4 s): `.venv/Scripts/python tools/test_lock_windows.py --auto`
+- Agent .exe: `tools/build_exe.bat [SERVER_URL]` → `build/dist/SinfNazorat.exe`
+- Real notebook sinovi (LAN): `tools/run_test_server.bat` + `docs/TEST_STAGE5.md`
+- Muhit: lokal Python 32-bit; psutil faqat binary wheel (`--only-binary :all:`), VC++ build tools yo'q.
 
 ## Qat'iy qoidalar
 - **Ekran rasmlarini HECH QACHON diskka yoki bazaga yozma** (serverda ham, agentda ham, testlarda ham). Faqat xotira.

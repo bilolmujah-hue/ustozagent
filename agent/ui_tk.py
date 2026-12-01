@@ -18,6 +18,15 @@ log = logging.getLogger("agent.ui")
 INDICATOR_TEXT = "Dars nazorati yoqilgan"
 LOCK_TITLE = "Notebook bloklandi"
 LOCK_SUBTITLE = "Ustoz ruxsat bergunicha kuting."
+LOCK_BG = "#101216"
+
+
+class _NoBlocker:
+    def start(self) -> bool:
+        return False
+
+    def stop(self) -> None:
+        pass
 
 
 def work_area(root: tk.Tk) -> tuple[int, int, int, int]:
@@ -153,10 +162,85 @@ class TkUI:
                 pass
             self.indicator = None
 
-    # ---------------------------------------------------------------- bloklash (5-bosqich)
+    # ---------------------------------------------------------------- bloklash
     def _apply_lock(self, locked: bool) -> None:
+        if locked == self.locked:
+            return
         self.locked = locked
-        log.info("lock=%s (bloklash oynasi 5-bosqichda)", locked)
+        log.info("lock=%s", locked)
+        if locked:
+            self._show_lock()
+            self._keyhook().start()
+        else:
+            self._keyhook().stop()
+            self._hide_lock()
+
+    def _keyhook(self):
+        if not hasattr(self, "_blocker"):
+            if sys.platform == "win32":
+                from .windows.keyhook import KeyboardBlocker
+                self._blocker = KeyboardBlocker()
+            else:
+                self._blocker = _NoBlocker()
+        return self._blocker
+
+    def _show_lock(self) -> None:
+        self._hide_lock()
+        monitors = []
+        try:
+            monitors = self._monitors()
+        except Exception:
+            log.exception("monitorlar ro'yxati olinmadi")
+        if not monitors:
+            monitors = [{"left": 0, "top": 0, "width": self.root.winfo_screenwidth(),
+                         "height": self.root.winfo_screenheight()}]
+        for i, m in enumerate(monitors):
+            win = tk.Toplevel(self.root)
+            win.overrideredirect(True)
+            win.configure(bg=LOCK_BG, cursor="arrow")
+            win.geometry(f"{m['width']}x{m['height']}+{m['left']}+{m['top']}")
+            win.attributes("-topmost", True)
+            win.protocol("WM_DELETE_WINDOW", lambda: None)
+            box = tk.Frame(win, bg=LOCK_BG)
+            box.place(relx=0.5, rely=0.5, anchor="center")
+            icon = tk.Canvas(box, width=96, height=110, bg=LOCK_BG, highlightthickness=0)
+            icon.create_arc(22, 6, 74, 70, start=0, extent=180, style="arc", outline="#e53935", width=10)
+            icon.create_line(22, 38, 22, 52, fill="#e53935", width=10)
+            icon.create_line(74, 38, 74, 52, fill="#e53935", width=10)
+            icon.create_rectangle(8, 50, 88, 108, fill="#e53935", outline="#e53935")
+            icon.create_oval(41, 66, 55, 80, fill=LOCK_BG, outline=LOCK_BG)
+            icon.pack(pady=(0, 18))
+            tk.Label(box, text=LOCK_TITLE, fg="white", bg=LOCK_BG, font=("Segoe UI", 34, "bold")).pack()
+            tk.Label(box, text=LOCK_SUBTITLE, fg="#c9ced6", bg=LOCK_BG, font=("Segoe UI", 18)).pack(pady=(8, 0))
+            if self.name and i == 0:
+                tk.Label(box, text=self.name, fg="#7d8590", bg=LOCK_BG, font=("Segoe UI", 13)).pack(pady=(24, 0))
+            for w in (win, box):
+                w.bind("<Button>", lambda e: "break")
+            self.lock_windows.append(win)
+        self._enforce_lock()
+
+    def _enforce_lock(self) -> None:
+        """Fokusni qaytarib olish va doim tepada turish (har 300 ms)."""
+        if not self.locked or not self.lock_windows:
+            return
+        try:
+            for win in self.lock_windows:
+                win.attributes("-topmost", True)
+                win.lift()
+            if self.indicator is not None:  # belgi bloklash oynasi ustida ham ko'rinib tursin
+                self.indicator.lift()
+            self.lock_windows[0].focus_force()
+        except tk.TclError:
+            pass
+        self.root.after(300, self._enforce_lock)
+
+    def _hide_lock(self) -> None:
+        for win in self.lock_windows:
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+        self.lock_windows = []
 
     # ---------------------------------------------------------------- ro'yxatdan o'tish
     def show_enroll(self, server: str, ask_server: bool, submit: Callable[[str, str, str], dict],

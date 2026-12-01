@@ -45,3 +45,15 @@ def test_encode_resizes_and_is_jpeg():
     assert len(data) < 30_000
     data, w, h = encode(Image.new("RGB", (200, 100)), 320, 45)
     assert (w, h) == (200, 100)  # kichik rasm kattalashtirilmaydi
+
+
+def test_keyhook_rules():
+    from agent.windows.keyhook import VK_ESCAPE, VK_F4, VK_LWIN, VK_TAB, should_block
+    assert should_block(VK_LWIN, False, False)
+    assert should_block(VK_TAB, alt=True, ctrl=False)       # Alt+Tab
+    assert should_block(VK_F4, alt=True, ctrl=False)        # Alt+F4
+    assert should_block(VK_ESCAPE, alt=True, ctrl=False)    # Alt+Esc
+    assert should_block(VK_ESCAPE, alt=False, ctrl=True)    # Ctrl+Esc / Ctrl+Shift+Esc
+    assert not should_block(VK_TAB, alt=False, ctrl=False)  # oddiy Tab
+    assert not should_block(0x41, alt=False, ctrl=False)    # 'A'
+    assert not should_block(VK_F4, alt=False, ctrl=False)
