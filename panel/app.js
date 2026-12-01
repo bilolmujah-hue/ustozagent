@@ -4,7 +4,8 @@
 
   const tg = window.Telegram && window.Telegram.WebApp;
   if (tg) { tg.ready(); tg.expand(); }
-  const initData = (tg && tg.initData) || "";   // brauzerda bo'sh — lokal DEV bypass
+  const initData = (tg && tg.initData) || "";   // brauzerda bo'sh — cookie sessiya (yoki lokal DEV bypass)
+  const isTelegram = !!initData;
 
   const HEADER = 10;                            // binary kadr headeri (shared/protocol.py)
   const KIND_THUMB = 1, KIND_BIG = 2;
@@ -85,6 +86,9 @@
         state.lesson = msg.lesson; state.devices = msg.devices; state.policy = msg.policy;
         state.pending = msg.pending || [];
         state.serverOffset = msg.server_time - Date.now() / 1000;
+        state.me = msg.me || null;
+        $("btn-logout").classList.toggle("hidden", !(state.me && state.me.via === "browser"));
+        $("btn-desktop").classList.toggle("hidden", !isTelegram);
         if (viewing !== null && !deviceById(viewing)) closeViewer(false);
         render();
         if (resendView && viewing !== null) send({ type: "view", device_id: viewing }); // qayta ulanganda big tiklansin
@@ -99,7 +103,7 @@
         break;
       case "frames_clear": clearThumbs(); render(); break;
       case "error":
-        if (msg.fatal) { fatal = true; $("fatal").classList.remove("hidden"); }
+        if (msg.fatal) { showFatal(msg.reason === "logout" ? "Siz chiqdingiz" : "Ruxsat yo'q"); }
         else toast(msg.message);
         break;
     }
@@ -422,6 +426,25 @@
     if (!invite) return;
     const link = "https://t.me/share/url?url=" + encodeURIComponent(invite.url) + "&text=" + encodeURIComponent(invite.text);
     if (tg && tg.openTelegramLink) tg.openTelegramLink(link); else window.open(link, "_blank");
+  });
+
+  // ------------------------------------------------------------ brauzer sessiyasi
+  function showFatal(title) {
+    fatal = true;
+    $("fatal-title").textContent = title;
+    $("fatal").classList.remove("hidden");
+    try { ws && ws.close(); } catch (_) {}
+  }
+  $("btn-logout").addEventListener("click", async () => {
+    if (!(await confirmBox("Bu brauzerdan chiqasizmi?"))) return;
+    try { await fetch("/auth/logout", { method: "POST" }); } catch (_) {}
+    showFatal("Siz chiqdingiz");
+  });
+  $("btn-desktop").addEventListener("click", async () => {
+    try {
+      const r = await api("POST", "/api/browser-link");
+      if (tg && tg.openLink) tg.openLink(r.url); else window.open(r.url, "_blank");
+    } catch (e) { toast(e.message); }
   });
 
   // ------------------------------------------------------------ start

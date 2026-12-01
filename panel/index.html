@@ -21,6 +21,8 @@
         🔔<span id="feed-count" class="dot-count hidden">0</span>
       </button>
       <button id="btn-settings" class="icon-btn" title="Sozlamalar" aria-label="Sozlamalar">⚙️</button>
+      <button id="btn-desktop" class="icon-btn hidden" title="Kompyuterda ochish" aria-label="Kompyuterda ochish">🖥</button>
+      <button id="btn-logout" class="icon-btn hidden" title="Chiqish" aria-label="Chiqish">⎋</button>
     </div>
     <div class="stats">
       <span><i class="dot on"></i><b id="stat-online">0</b> online</span>
@@ -119,8 +121,8 @@
   </aside>
 
   <div id="toast" class="toast hidden"></div>
-  <div id="fatal" class="fatal hidden"><div><h2>Ruxsat yo'q</h2><p>Panel faqat ustozlar uchun.
-    Uni Telegram bot orqali oching.</p></div></div>
+  <div id="fatal" class="fatal hidden"><div><h2 id="fatal-title">Ruxsat yo'q</h2><p id="fatal-text">Panel faqat
+    ustozlar uchun. Telegram botda /panel yuboring va «Kompyuterda ochish» ni bosing.</p></div></div>
 
   <script src="app.js"></script>
 </body>

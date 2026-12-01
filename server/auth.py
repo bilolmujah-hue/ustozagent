@@ -23,6 +23,8 @@ DEV_TEACHER_ID = 0  # DEV bypass orqali kirgan "ustoz"
 class Teacher:
     id: int
     name: str
+    via: str = "telegram"        # telegram | browser | dev
+    sid_hash: str | None = None  # brauzer sessiyasi (chiqishda shu sessiyaning ulanishlari yopiladi)
 
 
 def verify_init_data(init_data: str, bot_token: str, teacher_ids: frozenset[int],
@@ -77,7 +79,7 @@ def authenticate_teacher(init_data: str, client_host: str | None, settings: Sett
         return teacher
     # DEV: Telegramsiz lokal sinov (productionda majburan o'chiq)
     if settings.bypass_allowed and is_loopback(client_host):
-        return Teacher(DEV_TEACHER_ID, "Dev ustoz")
+        return Teacher(DEV_TEACHER_ID, "Dev ustoz", via="dev")
     return None
 
 
@@ -144,3 +146,20 @@ class FailedAuthTracker:
             del self.fails[ip]
         for ip in [ip for ip, until in self.banned.items() if now >= until]:
             del self.banned[ip]
+
+
+async def resolve_teacher(app_state, init_data: str, cookie: str | None, client_host: str | None,
+                          origin: str | None, fetch_site: str | None, host: str | None) -> Teacher | None:
+    """Telegram initData → brauzer sessiya cookie → DEV bypass (localhost)."""
+    settings: Settings = app_state.settings
+    teacher = verify_init_data(init_data, settings.bot_token, settings.teacher_ids)
+    if teacher:
+        return teacher
+    web = getattr(app_state, "web_auth", None)
+    if cookie and web is not None and web.request_ok(origin, fetch_site, host):
+        teacher = await web.get_session(cookie)
+        if teacher:
+            return teacher
+    if settings.bypass_allowed and is_loopback(client_host):
+        return Teacher(DEV_TEACHER_ID, "Dev ustoz", via="dev")
+    return None

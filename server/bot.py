@@ -28,6 +28,7 @@ BOT_COMMANDS = [
     BotCommand(command="hammasini_blokla", description="Hammasini bloklash"),
     BotCommand(command="hammasini_och", description="Hammasini ochish"),
     BotCommand(command="havola", description="O'quvchilar uchun yuklab olish havolasi + QR"),
+    BotCommand(command="panel", description="Panelni kompyuter brauzerida ochish (bir martalik havola)"),
     BotCommand(command="start", description="Panelni ochish"),
 ]
 
@@ -40,12 +41,18 @@ def _kb(buttons: list[list[tuple[str, str]]]) -> InlineKeyboardMarkup | None:
     ])
 
 
-def _panel_kb(settings: Settings) -> InlineKeyboardMarkup | None:
+def _panel_kb(settings: Settings, login_url: str | None = None) -> InlineKeyboardMarkup | None:
+    """Web App tugmasi (Telegram ichida) + ixtiyoriy "Kompyuterda ochish" (bir martalik havola, brauzerda)."""
     if not settings.public_url.startswith("https://"):
-        return None  # Telegram Web App faqat HTTPS bilan ishlaydi
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="📺 Panelni ochish", web_app=WebAppInfo(url=settings.panel_url))
-    ]])
+        return None  # Telegram Web App va URL tugmalari faqat HTTPS bilan
+    rows = [[InlineKeyboardButton(text="📺 Panelni ochish", web_app=WebAppInfo(url=settings.panel_url))]]
+    if login_url:
+        rows.append([InlineKeyboardButton(text="🖥 Kompyuterda ochish", url=login_url)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+BROWSER_HINT = ("🖥 «Kompyuterda ochish» — panel kompyuterdagi brauzerda (Chrome) to'liq ochiladi: ekran ulashish "
+                "faqat shu yerda ishlaydi. Havola 5 daqiqa amal qiladi va bir marta ishlaydi.")
 
 
 class TelegramNotifier:
@@ -76,8 +83,13 @@ class TelegramNotifier:
         await self._send(f"📥 {name} ulanmoqchi ({os_name}, {hm})", markup)
 
 
-def build_router(hub: Hub, settings: Settings) -> Router:
+def build_router(hub: Hub, settings: Settings, web_auth=None) -> Router:
     router = Router(name="teacher")
+
+    def login_url(m: Message) -> str | None:
+        if web_auth is None or not settings.public_url.startswith("http"):
+            return None
+        return web_auth.login_url(web_auth.issue_login(m.from_user.id, m.from_user.full_name))
     teacher_only = F.from_user.id.in_(settings.teacher_ids)
     router.message.filter(teacher_only)       # begonalarga umuman javob yo'q
     router.callback_query.filter(teacher_only)
@@ -91,8 +103,20 @@ def build_router(hub: Hub, settings: Settings) -> Router:
                     menu_button=MenuButtonWebApp(text="Panel", web_app=WebAppInfo(url=settings.panel_url)))
             with contextlib.suppress(Exception):
                 await m.bot.set_my_commands(BOT_COMMANDS, scope=BotCommandScopeChat(chat_id=m.chat.id))
-        await m.answer("Assalomu alaykum! Sinf nazorat paneli:\n\n" + cmd.status_text(hub),
-                       reply_markup=_panel_kb(settings))
+        await m.answer("Assalomu alaykum! Sinf nazorat paneli:\n\n" + cmd.status_text(hub)
+                       + "\n\n" + BROWSER_HINT, reply_markup=_panel_kb(settings, login_url(m)))
+
+    @router.message(Command("panel"))
+    async def panel(m: Message) -> None:
+        url = login_url(m)
+        if not url:
+            await m.answer("PUBLIC_URL sozlanmagan.")
+            return
+        kb = _panel_kb(settings, url)
+        if kb is None:  # lokal (http) — Telegram URL tugmani qabul qilmaydi, havolani matn sifatida
+            await m.answer(f"Kompyuterda ochish (5 daqiqa, bir marta):\n{url}")
+            return
+        await m.answer(BROWSER_HINT, reply_markup=kb)
 
     @router.message(Command("dars_boshla"))
     async def lesson_start(m: Message) -> None:
@@ -175,8 +199,8 @@ class BotRunner:
         self.notifier = TelegramNotifier(self.bot, settings)
         self.task: asyncio.Task | None = None
 
-    def attach(self, hub: Hub) -> None:
-        self.dp.include_router(build_router(hub, self.settings))
+    def attach(self, hub: Hub, web_auth=None) -> None:
+        self.dp.include_router(build_router(hub, self.settings, web_auth))
 
     async def start(self) -> None:
         for chat_id in self.settings.teacher_ids:

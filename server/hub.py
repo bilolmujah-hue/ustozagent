@@ -196,7 +196,7 @@ class Hub:
             "server_time": self.clock(),
         }
         if teacher:
-            msg["me"] = {"id": teacher.id, "name": teacher.name}
+            msg["me"] = {"id": teacher.id, "name": teacher.name, "via": teacher.via}
         return msg
 
     def broadcast_state(self) -> None:
@@ -441,6 +441,14 @@ class Hub:
                 peer.send_frame(frame)
         self.recompute_modes()
         return ts
+
+    def close_teacher_sessions(self, sid_hash: str) -> None:
+        """Brauzerdan chiqildi — shu sessiya bilan ochilgan panel ulanishlari yopiladi."""
+        for t in list(self.teachers):
+            if t.teacher.sid_hash == sid_hash:
+                t.peer.send_json({"type": "error", "message": "Sessiya tugadi", "fatal": True, "reason": "logout"})
+                t.peer.close(CLOSE_AUTH, "logout")
+                self.teacher_disconnected(t)
 
     def teacher_disconnected(self, ts: TeacherSession) -> None:
         if ts in self.teachers:

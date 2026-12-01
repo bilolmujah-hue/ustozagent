@@ -10,8 +10,9 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from shared.protocol import CLOSE_AUTH, CLOSE_RATE
 
-from .auth import authenticate_teacher, client_ip
+from .auth import client_ip, resolve_teacher
 from .peers import WsPeer
+from .websession import COOKIE_NAME
 
 log = logging.getLogger(__name__)
 
@@ -108,7 +109,9 @@ async def teacher_ws(ws: WebSocket) -> None:
     first = await _first_json(ws)
     teacher = None
     if first and first.get("type") == "auth":
-        teacher = authenticate_teacher(str(first.get("init_data") or ""), raw_host, settings)
+        h = ws.headers
+        teacher = await resolve_teacher(app.state, str(first.get("init_data") or ""), ws.cookies.get(COOKIE_NAME),
+                                        raw_host, h.get("origin"), h.get("sec-fetch-site"), h.get("host"))
     if not teacher:  # haqiqiy ustoz (to'g'ri initData) IP ban bo'lsa ham kiradi
         banned = tracker.is_banned(ip)
         tracker.fail(ip)

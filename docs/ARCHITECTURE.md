@@ -248,3 +248,20 @@ qo'lda ish), `.exe` ni Docker image ga qo'shish (Windows build Linux image da yo
   o'chiradi, Run ga yozadi, o'rnatilgan nusxani ishga tushirib chiqadi. `--portable` — o'rnatmasdan ishlash (test),
   `--uninstall` — user o'rnatishni o'chirish.
 * Testlarda `SINF_INSTANCE` o'rnatilsa Run qiymati `HKCU\Software\SinfNazoratTest\Run` ga yoziladi.
+
+## 12. Panelni kompyuter brauzerida ochish (`server/websession.py`)
+
+Bitta panel (`/panel/`) ikki joyda: Telegram Web App (`initData`) va oddiy brauzer (cookie sessiya).
+
+* Bot `/panel` va `/start` dagi **🖥 Kompyuterda ochish** — URL tugma, `PUBLIC_URL/auth/login?t=<token>`.
+  Token: `secrets.token_urlsafe(32)`, xotirada (sha256), **5 daqiqa, bir marta**, ustozga ≤5 ta faol.
+  Telegram ichidagi paneldan ham olinadi: `POST /api/browser-link` → `tg.openLink(url)`.
+* `GET /auth/login` tokenni **sarflamaydi** (havolani oldindan ochadigan botlar yeb qo'ymasin) — sahifa JS bilan
+  `POST /auth/login` qiladi → token sarflanadi → `Set-Cookie: sn_session=…; HttpOnly; Secure; SameSite=Strict;
+  Max-Age=43200` → `303 /panel/`. Sahifalarda `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
+* Sessiya: `web_sessions(sid_hash, teacher_id, name, created_at, expires_at)` — faqat xesh; server qayta ishga
+  tushsa ham saqlanadi. Har foydalanishda `teacher_id ∈ TEACHER_IDS` tekshiriladi.
+* Auth tartibi (`auth.resolve_teacher`): initData → cookie → DEV bypass (localhost). Cookie bilan kelganda
+  `Origin` bizning domen bo'lishi (WebSocket, POST) yoki `Sec-Fetch-Site: same-origin` bo'lishi shart.
+* `POST /auth/logout` — sessiya o'chiriladi, shu sessiyaning ochiq WebSocket'lari `error{fatal, reason:"logout"}`
+  bilan yopiladi. `GET /api/me` → `{id, name, via: telegram|browser|dev}`; `state.me.via` ham shu.

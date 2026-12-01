@@ -18,6 +18,7 @@ from .config import Settings
 from .db import Database
 from .download import AgentDownloads
 from .hub import Hub
+from .websession import WebAuth
 from .ws import agent_ws, teacher_ws
 
 log = logging.getLogger("server")
@@ -27,11 +28,16 @@ TICK_S = 2.0
 
 
 async def _tick_loop(hub: Hub, tracker: FailedAuthTracker, app_state=None) -> None:
+    n = 0
     while True:
         await asyncio.sleep(TICK_S)
+        n += 1
         try:
             await hub.tick()
             tracker.cleanup()
+            web = getattr(app_state, "web_auth", None)
+            if web and n % 300 == 0:  # ~10 daqiqada bir: eskirgan sessiyalar
+                await web.cleanup()
             for extra in (getattr(app_state, "enroll_limiter", None), getattr(app_state, "download_limiter", None)):
                 if extra:
                     extra.cleanup()
@@ -62,6 +68,9 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
         hub = Hub(db, settings, used_notifier)
         await hub.load()
         tracker = FailedAuthTracker()
+        web_auth = WebAuth(db, settings)
+        await web_auth.open()
+        app.state.web_auth = web_auth
         app.state.settings, app.state.hub, app.state.db, app.state.auth_tracker = settings, hub, db, tracker
         # kodsiz (tasdiq kutadigan) ro'yxatdan o'tish: IP bo'yicha 10 daqiqada 40 ta (sinf bitta NAT ortida)
         app.state.enroll_limiter = FailedAuthTracker(limit=40, window=600, ban_for=600)
@@ -78,7 +87,7 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
         if not settings.enroll_code:
             log.warning("ENROLL_CODE bo'sh — yangi qurilmalar ro'yxatdan o'ta olmaydi")
         if runner:
-            runner.attach(hub)
+            runner.attach(hub, web_auth)
             await runner.start()
         ticker = asyncio.create_task(_tick_loop(hub, tracker, app.state))
         try:
