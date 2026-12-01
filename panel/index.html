@@ -1,1 +1,102 @@
-<!doctype html><meta charset="utf-8"><title>Sinf nazorat</title><p>Panel 4-bosqichda.</p>
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Sinf nazorat</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div id="conn-banner" class="banner hidden" role="status">Ulanish uzildi… qayta ulanmoqda</div>
+
+  <header class="top">
+    <div class="title-row">
+      <h1>Sinf nazorat</h1>
+      <span id="lesson-badge" class="badge">Dars yo'q</span>
+      <span class="spacer"></span>
+      <button id="btn-feed" class="icon-btn" title="Ogohlantirishlar" aria-label="Ogohlantirishlar">
+        🔔<span id="feed-count" class="dot-count hidden">0</span>
+      </button>
+      <button id="btn-settings" class="icon-btn" title="Sozlamalar" aria-label="Sozlamalar">⚙️</button>
+    </div>
+    <div class="stats">
+      <span><i class="dot on"></i><b id="stat-online">0</b> online</span>
+      <span><i class="dot off"></i><b id="stat-offline">0</b> offline</span>
+      <span>🔒 <b id="stat-locked">0</b> bloklangan</span>
+      <span id="lesson-timer" class="muted"></span>
+    </div>
+    <div class="actions">
+      <button id="btn-lesson" class="btn primary">Dars boshlash</button>
+      <button id="btn-lock-all" class="btn">🔒 Hammasini blokla</button>
+      <button id="btn-unlock-all" class="btn">🔓 Hammasini och</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="grid" class="grid"></div>
+    <p id="empty" class="empty hidden">Hali birorta notebook ro'yxatdan o'tmagan.<br>
+      Notebookka agentni o'rnating va ro'yxatdan o'tish kodini kiriting.</p>
+  </main>
+
+  <!-- Katta ko'rinish -->
+  <div id="viewer" class="overlay hidden" role="dialog" aria-modal="true">
+    <div class="viewer">
+      <div class="viewer-head">
+        <i id="viewer-dot" class="dot"></i>
+        <b id="viewer-name"></b>
+        <span id="viewer-lock" class="lock-tag hidden">🔒 Bloklangan</span>
+        <span class="spacer"></span>
+        <button id="viewer-close" class="icon-btn" aria-label="Yopish">✕</button>
+      </div>
+      <div class="viewer-screen">
+        <img id="viewer-img" alt="">
+        <div id="viewer-placeholder" class="placeholder">Kutilmoqda…</div>
+      </div>
+      <div class="viewer-actions">
+        <button id="viewer-lock-btn" class="btn danger">🔒 Blokla</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ogohlantirishlar lentasi -->
+  <aside id="feed" class="sheet hidden" aria-label="Ogohlantirishlar">
+    <div class="sheet-head"><b>Ogohlantirishlar</b><span class="spacer"></span>
+      <button class="icon-btn" data-close="feed" aria-label="Yopish">✕</button></div>
+    <ul id="feed-list" class="feed"></ul>
+  </aside>
+
+  <!-- Sozlamalar -->
+  <aside id="settings" class="sheet hidden" aria-label="Sozlamalar">
+    <div class="sheet-head"><b>Sozlamalar</b><span class="spacer"></span>
+      <button class="icon-btn" data-close="settings" aria-label="Yopish">✕</button></div>
+    <div class="tabs">
+      <button class="tab active" data-tab="tab-apps">Ilovalar</button>
+      <button class="tab" data-tab="tab-students">O'quvchilar</button>
+    </div>
+    <section id="tab-apps" class="tab-body">
+      <label class="radio"><input type="radio" name="pmode" value="blocklist"> Blocklist — ro'yxatdagilar taqiqlangan</label>
+      <label class="radio"><input type="radio" name="pmode" value="whitelist"> Whitelist — faqat ro'yxatdagilar ruxsat</label>
+      <h3>Taqiqlangan so'zlar (blocklist)</h3>
+      <div id="blocklist" class="chips"></div>
+      <form class="add-row" data-list="blocklist"><input placeholder="masalan: youtube" maxlength="64"><button class="btn">Qo'shish</button></form>
+      <h3>Ruxsat etilgan ilovalar (whitelist)</h3>
+      <p class="muted small">Jarayon nomi yoki oyna sarlavhasidan bir qism: chrome, code, python, word…</p>
+      <div id="whitelist" class="chips"></div>
+      <form class="add-row" data-list="whitelist"><input placeholder="masalan: code" maxlength="64"><button class="btn">Qo'shish</button></form>
+      <button id="btn-save-policy" class="btn primary wide">Saqlash</button>
+      <p id="policy-status" class="muted small"></p>
+    </section>
+    <section id="tab-students" class="tab-body hidden">
+      <ul id="student-list" class="students"></ul>
+    </section>
+  </aside>
+
+  <div id="toast" class="toast hidden"></div>
+  <div id="fatal" class="fatal hidden"><div><h2>Ruxsat yo'q</h2><p>Panel faqat ustozlar uchun.
+    Uni Telegram bot orqali oching.</p></div></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
