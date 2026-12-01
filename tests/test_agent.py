@@ -57,3 +57,18 @@ def test_keyhook_rules():
     assert not should_block(VK_TAB, alt=False, ctrl=False)  # oddiy Tab
     assert not should_block(0x41, alt=False, ctrl=False)    # 'A'
     assert not should_block(VK_F4, alt=False, ctrl=False)
+
+
+def test_drop_foreign_server(monkeypatch):
+    from agent import build_info, main
+    from agent.config import AgentConfig
+    monkeypatch.setattr(build_info, "SERVER_URL", "https://sinf.example.uz")
+    stale = AgentConfig(server_url="http://127.0.0.1:9", device_id=5, token="t", name="Ali")
+    fresh = main.drop_foreign_server(stale)
+    assert not fresh.enrolled and fresh.effective_server == "https://sinf.example.uz"
+    same = AgentConfig(server_url="https://sinf.example.uz/", device_id=5, token="t")
+    assert main.drop_foreign_server(same) is same
+    plain = AgentConfig(device_id=5, token="t")              # server_url yozilmagan — .exe dagi manzil
+    assert main.drop_foreign_server(plain) is plain
+    monkeypatch.setattr(build_info, "SERVER_URL", "")         # dev build: config dagi manzil kerak
+    assert main.drop_foreign_server(stale) is stale

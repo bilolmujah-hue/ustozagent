@@ -24,6 +24,7 @@ CHECK_S = 1.0
 STARTUP_GRACE_S = 20.0      # yangi jarayon mutex olishini shuncha kutamiz (onefile .exe ochilishi sekin)
 CRASH_WINDOW_S, CRASH_MAX, CRASH_BACKOFF_S = 60.0, 5, 30.0
 SYNCHRONIZE = 0x00100000
+SPAWNED_ENV = "SINF_SPAWNED"
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -49,8 +50,19 @@ class InstanceLock:
             return True  # macOS — 9-bosqich
         import ctypes
         k32 = _kernel32()
-        self._handle = k32.CreateMutexW(None, False, mutex_name(role))
-        return bool(self._handle) and ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+        if self._handle:
+            return True
+        h = k32.CreateMutexW(None, False, mutex_name(role))
+        if h and ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS — boshqa jarayonniki
+            k32.CloseHandle(h)  # handle ochiq qolsa, egasi o'lgandan keyin ham mutex "band" ko'rinadi
+            return False
+        self._handle = h or None
+        return bool(h)
+
+    def release(self) -> None:
+        if self._handle and sys.platform == "win32":
+            _kernel32().CloseHandle(self._handle)
+        self._handle = None
 
 
 _k32 = None
@@ -101,6 +113,7 @@ def self_command(args: list[str]) -> list[str]:
 def spawn(args: list[str]) -> subprocess.Popen:
     env = dict(os.environ)
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # yangi nusxa o'z vaqtinchalik papkasini ochsin (PyInstaller ≥6.9)
+    env[SPAWNED_ENV] = "1"  # o'quvchi emas, watchdog ishga tushirdi — "allaqachon ishlayapti" oynasi chiqmasin
     flags = 0
     if sys.platform == "win32":
         flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW

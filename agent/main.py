@@ -7,6 +7,7 @@ import logging
 import os
 import sys
 import threading
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -59,6 +60,52 @@ def set_dpi_aware() -> None:
 
 
 _instance = watchdog.InstanceLock()  # bitta sessiyada bitta agent (mutex jarayon tirik ekan band)
+
+
+ALREADY_RUNNING_MSG = ("Sinf nazorat bu kompyuterda allaqachon ishlayapti.\n"
+                       "Ism so'ralgan oyna ochiq bo'lsa, uni pastki paneldan toping.")
+
+
+def resolve_running_instance() -> bool:
+    """Agent mutexi band. True — boshqa joydagi eski nusxa to'xtatildi va mutex endi bizda.
+
+    O'quvchi .exe ni bosganda hech narsa ko'rinmay chiqib ketmasligi kerak (eski sinov/Downloads nusxasi
+    mutexni ushlab tursa, yangi o'rnatilgan agent ism oynasini ochmay qolardi).
+    """
+    if not (watchdog.frozen() and sys.platform == "win32"):
+        log.info("agent allaqachon ishlayapti")
+        return False
+    me = Path(sys.executable)
+    try:
+        others = selfinstall.other_instances()
+    except Exception:
+        log.exception("jarayonlar ro'yxatini olib bo'lmadi")
+        others = []
+    action = selfinstall.conflict_action(me, [p for _, p in others])
+    if action == "takeover":
+        foreign = [(pid, p) for pid, p in others if not selfinstall.same_path(p, me)]
+        log.warning("boshqa joydagi agent nusxasi to'xtatilmoqda: %s", ", ".join(f"{p} ({pid})" for pid, p in foreign))
+        selfinstall.kill_pids([pid for pid, _ in foreign])
+        for _ in range(20):
+            if _instance.acquire(watchdog.ROLE_AGENT):
+                return True
+            time.sleep(0.5)
+        log.error("eski nusxa to'xtatildi, lekin mutex bo'shamadi")
+    log.info("agent allaqachon ishlayapti (%s)", action)
+    if action != "exit" and not os.environ.get(watchdog.SPAWNED_ENV):
+        selfinstall.message_box(ALREADY_RUNNING_MSG)
+    return False
+
+
+def drop_foreign_server(cfg: config.AgentConfig) -> config.AgentConfig:
+    """.exe ichiga server manzili yozilgan bo'lsa, boshqa serverga tegishli eski config (sinov, eski domen)
+    hisobga olinmaydi: aks holda agent o'lik serverga cheksiz ulanib, ism oynasini hech qachon ochmaydi."""
+    baked = build_info.SERVER_URL.strip().rstrip("/")
+    saved = (cfg.server_url or "").strip().rstrip("/")
+    if baked and saved and saved != baked:
+        log.warning("config.json boshqa serverga tegishli (%s) — %s uchun qayta ro'yxatdan o'tiladi", saved, baked)
+        return config.AgentConfig()
+    return cfg
 
 
 def selftest() -> int:
@@ -169,12 +216,13 @@ def main(argv: list[str] | None = None) -> int:
     if stop_flag.exists():
         log.info("stop.flag bor (%s) — agent ishga tushmaydi", stop_flag)
         return 0
-    if not _instance.acquire(watchdog.ROLE_AGENT):
-        log.info("agent allaqachon ishlayapti")
+    if not _instance.acquire(watchdog.ROLE_AGENT) and not resolve_running_instance():
         return 0
     if args.reset:
         config.clear_credentials(cfg_path)
     cfg = config.load(cfg_path)
+    if args.config is None and not os.environ.get("SINF_CONFIG"):  # sinovlar o'z config'ini beradi
+        cfg = drop_foreign_server(cfg)
     if args.server:
         cfg.server_url = args.server.strip().rstrip("/")
     log.info("agent %s ishga tushdi, config: %s, server: %s", build_info.VERSION, cfg_path, cfg.effective_server)
@@ -195,8 +243,8 @@ def main(argv: list[str] | None = None) -> int:
 
         def on_success(result: dict, server: str) -> None:
             c = config.load(cfg_path)
-            if server and server != build_info.SERVER_URL:
-                c.server_url = server
+            # .exe dagi manzil bo'lsa saqlamaymiz; eski (boshqa server) manzil ham qolib ketmasin
+            c.server_url = server if server and server != build_info.SERVER_URL.strip().rstrip("/") else ""
             c.device_id, c.token, c.name = result["device_id"], result["token"], result["name"]
             try:
                 config.save(c, cfg_path)

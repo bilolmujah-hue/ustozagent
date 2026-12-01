@@ -93,3 +93,28 @@ def test_handoff_noop_when_installed(tmp_path, monkeypatch):
     admin_exe.parent.mkdir(parents=True)
     admin_exe.write_bytes(b"MZ-admin")
     assert S.handoff(dl, []) is True and calls == [("launch", admin_exe)]
+
+
+def test_conflict_action(tmp_path):
+    admin = tmp_path / "PF" / "SinfNazorat"
+    me = tmp_path / "Local" / "SinfNazorat" / "SinfNazorat.exe"
+    old = tmp_path / "Desktop" / "build" / "dist" / "SinfNazorat.exe"
+    dl = tmp_path / "Downloads" / "SinfNazorat (1).exe"
+    act = lambda others: S.conflict_action(me, others, admin_dir=admin)  # noqa: E731
+    assert act([old]) == "takeover"                         # eski sinov nusxasi → o'rnini egallaymiz
+    assert act([old, dl]) == "takeover"
+    assert act([me]) == "notify"                            # ikki marta bosildi
+    assert act([me, old]) == "notify"                       # o'zimiz ishlayapmiz — begonaga tegmaymiz
+    assert act([admin / "SinfNazorat.exe"]) == "exit"       # admin o'rnatgan nusxa ustun
+    assert act([]) == "notify"                              # mutex .exe bo'lmagan jarayonda (dev)
+
+
+def test_same_file_clears_leftover_stop_flag(tmp_path):
+    src = tmp_path / "Downloads" / "SinfNazorat.exe"
+    src.parent.mkdir()
+    src.write_bytes(b"MZ-v1")
+    target_dir = tmp_path / "Local" / "SinfNazorat"
+    S.install_copy(src, target_dir)
+    (target_dir / "stop.flag").write_text("uninstall")      # chala o'chirishdan qolgan
+    S.install_copy(src, target_dir)
+    assert not (target_dir / "stop.flag").exists()

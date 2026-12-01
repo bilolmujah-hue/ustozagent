@@ -132,6 +132,53 @@ def stop_installed(target: Path, timeout: float = 8.0) -> None:
         time.sleep(0.5)
 
 
+def same_path(a: Path, b: Path) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def other_instances() -> list[tuple[int, Path]]:
+    """Shu sessiyadagi boshqa SinfNazorat.exe jarayonlari (o'zim va onefile bootloader-otam bundan mustasno)."""
+    import psutil
+    skip = {os.getpid(), os.getppid()}
+    out: list[tuple[int, Path]] = []
+    for p in psutil.process_iter(["pid", "name", "exe"]):
+        try:
+            exe = p.info.get("exe")
+            if p.info["pid"] in skip or not exe or Path(exe).name.lower() != EXE_NAME.lower():
+                continue
+            out.append((p.info["pid"], Path(exe)))
+        except (psutil.Error, OSError):
+            pass
+    return out
+
+
+def conflict_action(me: Path, others: list[Path], admin_dir: Path | None = None) -> str:
+    """Agent mutexi band bo'lganda nima qilish kerak.
+
+    "notify"   — aynan shu .exe allaqachon ishlayapti (ikki marta bosildi) → xabar ko'rsatamiz;
+    "exit"     — administrator o'rnatgan nusxa ishlayapti → u ustun, jim chiqamiz;
+    "takeover" — boshqa joydagi (eski/sinov/Downloads) nusxa → to'xtatib, o'rnini egallaymiz.
+    """
+    if any(same_path(o, me) for o in others):
+        return "notify"
+    if any(_under(o, admin_dir or admin_install_dir()) for o in others):
+        return "exit"
+    return "takeover" if others else "notify"
+
+
+def kill_pids(pids: list[int], timeout: float = 8.0) -> None:
+    import psutil
+    procs = []
+    for pid in pids:
+        try:
+            p = psutil.Process(pid)
+            p.kill()
+            procs.append(p)
+        except psutil.Error:
+            pass
+    psutil.wait_procs(procs, timeout=timeout)
+
+
 def launch(exe: Path, args: list[str] | None = None) -> None:
     env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
     flags = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "DETACHED_PROCESS", 0) \
@@ -144,9 +191,11 @@ def install_copy(src: Path, target_dir: Path) -> Path:
     """src → target_dir/SinfNazorat.exe. Ishlab turgan eski nusxa bo'lsa — to'xtatib almashtiradi."""
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / EXE_NAME
-    if target.exists() and same_file(src, target):
-        return target
     flag = target_dir / "stop.flag"
+    if target.exists() and same_file(src, target):
+        # o'quvchi faylni o'zi ishga tushirdi — chala o'chirishdan qolgan stop.flag agentni jim to'xtatmasin
+        flag.unlink(missing_ok=True)
+        return target
     flag.write_text("update", encoding="ascii")
     try:
         if target.exists():

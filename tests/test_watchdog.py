@@ -98,3 +98,16 @@ def test_mutex_instance(monkeypatch):
     assert W.is_running(W.ROLE_GUARD)
     assert not W.is_running(W.ROLE_AGENT)
     assert os.environ["SINF_INSTANCE"].startswith("pytest-")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="faqat Windows")
+def test_mutex_freed_after_owner_exits(monkeypatch):
+    """Band mutexni olishga urinish handle'ni ochiq qoldirmasin: egasi chiqqach qayta olish mumkin bo'lsin."""
+    monkeypatch.setenv("SINF_INSTANCE", "pytest-" + uuid.uuid4().hex[:8])
+    owner, me = W.InstanceLock(), W.InstanceLock()
+    assert owner.acquire(W.ROLE_AGENT)
+    assert not me.acquire(W.ROLE_AGENT)
+    owner.release()  # eski nusxa o'ldirildi
+    assert not W.is_running(W.ROLE_AGENT)
+    assert me.acquire(W.ROLE_AGENT)
+    me.release()
