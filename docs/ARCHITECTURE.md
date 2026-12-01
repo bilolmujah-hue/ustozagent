@@ -45,7 +45,7 @@ agent/
   ui_tk.py                # Tk: enroll oynasi, bloklash oynalari, "Dars nazorati" belgisi
   windows/keyhook.py      # low-level keyboard hook (ctypes)
   windows/apps.py         # faol oyna sarlavhasi + jarayon nomi (win32gui + psutil)
-  watchdog.py             # 7-bosqich: agent + kuzatuvchi jarayon
+  watchdog.py             # agent + kuzatuvchi jarayon (7-bosqich)
   main.py                 # kirish nuqtasi
   mac/                    # 9-bosqich
 
@@ -157,3 +157,24 @@ Ustoz REST so'rovlari `X-Telegram-Init-Data` headeri bilan.
 * Fon oqimi — asyncio (`client.py`). UI ga buyruqlar `queue.Queue` orqali, Tk `after(100)` bilan o'qiladi.
 * Ekran olish alohida bitta ishchi oqimda (mss obyekti oqimga bog'langan).
 * Platformaga bog'liq qismlar `Platform` interfeysi orqali — simulyator shu klientni soxta platforma bilan ishlatadi.
+
+## 8. Ilova nazorati (6-bosqich)
+
+* Agent (`agent/policy.py` — platformaga bog'liq emas, `agent/windows/apps.py` — win32gui + psutil):
+  * har **2 s** — faol oyna: sarlavha + jarayon nomi (UWP da `ApplicationFrameHost` ortidagi haqiqiy jarayon);
+  * har **10 s** — fondagi jarayon nomlari va ko'rinib turgan (cloaked bo'lmagan) oynalar sarlavhalari;
+  * faqat **dars vaqtida va serverga ulanganda** tekshiradi; agentning o'z oynalari (bloklash, belgi) e'tiborsiz.
+* Moslash: kichik-katta harfga qaramay. ≤3 belgili so'zlar (`vk`, `.io`) faqat alohida so'z sifatida
+  (`vk.com` ✓, `vkusno` ✗), uzunlari oddiy substring (`roblox` → `RobloxPlayerBeta.exe` ✓).
+* **blocklist**: so'z sarlavhada yoki jarayon nomida → `alert{kind:"blocked", match}`. Fon ham tekshiriladi.
+* **whitelist**: faol oyna jarayoni/sarlavhasi ro'yxatda bo'lmasa → `alert{kind:"not_allowed", match:process}`.
+  Tizim jarayonlari (`explorer.exe`, `SinfNazorat.exe`, Start menyu, qidiruv va h.k.) doim ruxsat.
+  Blocklistdagi so'zlar whitelist rejimida ham ishlaydi (ruxsat etilgan Chrome ichida YouTube → alert),
+  agar ustoz o'sha so'zning o'zini whitelistga qo'ymagan bo'lsa. Fon whitelist rejimida tekshirilmaydi.
+  Bo'sh whitelist = faqat tizim jarayonlari ruxsat (panel saqlashdan oldin ogohlantiradi).
+* Dedupe: agentda `(kind, match)` bo'yicha 60 s (yangi dars boshlanganda tozalanadi), serverda
+  `(device_id, kind, match)` bo'yicha 60 s. Serverda yig'ish: 1 daqiqada bir turdagi alert 5 tadan oshsa —
+  qolganlari bitta xabarga.
+* Offline alert (server): dars vaqtida ulangan qurilma 30 s dan ko'p offline bo'lsa → Telegram
+  "⚠️ Ism: agent o'chdi / aloqa uzildi (HH:MM)", qayta ulansa lentaga "qayta ulandi".
+* Qo'lda test: `tools/test_apps_windows.py` (serverga hech narsa yubormaydi).

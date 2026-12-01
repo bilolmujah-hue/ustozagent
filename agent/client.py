@@ -23,11 +23,14 @@ from shared.protocol import (
 )
 
 from .capture import change_key, encode
+from .policy import AlertDeduper, check_background, check_foreground
 from .config import ws_url
 
 log = logging.getLogger("agent.client")
 
 OFFLINE_UNLOCK_S = 600  # aloqa 10 daqiqadan ko'p uzilsa — xavfsizlik uchun bloklash ochiladi
+APPS_FOREGROUND_S = 2.0   # faol oyna tekshiruvi
+APPS_BACKGROUND_S = 10.0  # fondagi jarayonlar tekshiruvi
 
 KIND_PARAMS = {
     KIND_THUMB: (THUMB_WIDTH, THUMB_QUALITY, THUMB_INTERVAL),
@@ -49,6 +52,10 @@ class Platform(Protocol):
     def set_name(self, name: str) -> None: ...
     def on_auth_failed(self) -> None: ...
 
+    # Ixtiyoriy (ilova nazorati, ishchi oqimda chaqiriladi):
+    #   foreground() -> (sarlavha, jarayon) | None
+    #   background() -> (jarayon nomlari, ko'rinib turgan oyna sarlavhalari)
+
 
 class AgentClient:
     def __init__(self, server: str, device_id: int, token: str, platform: Platform,
@@ -66,15 +73,20 @@ class AgentClient:
         self.connected = False
         self.disconnected_since: float | None = clock()
         self.frames_sent = 0
+        self.alerts_sent = 0
+        self.apps_interval = (APPS_FOREGROUND_S, APPS_BACKGROUND_S)
+        self._deduper = AlertDeduper(clock=clock)
         self._ws = None
         self._wake: asyncio.Event | None = None
         self._stop: asyncio.Event | None = None
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="capture")
+        self._apps_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="apps")
 
     # ------------------------------------------------------------ hayot sikli
     async def run_forever(self) -> None:
         self._wake, self._stop = asyncio.Event(), asyncio.Event()
         safety = asyncio.create_task(self._safety_loop())
+        apps = asyncio.create_task(self._apps_loop())
         try:
             while not self._stop.is_set():
                 delay = RECONNECT_S
@@ -105,7 +117,9 @@ class AgentClient:
                     await asyncio.wait_for(self._stop.wait(), delay)
         finally:
             safety.cancel()
+            apps.cancel()
             self._executor.shutdown(wait=False)
+            self._apps_executor.shutdown(wait=False)
 
     def stop(self) -> None:
         if self._stop:
@@ -198,6 +212,7 @@ class AgentClient:
             self._set_lock(False)
             self.mode = MODE_IDLE
         if changed:
+            self._deduper.reset()  # yangi dars — alertlar qaytadan
             self.platform.set_lesson(active)
         self._poke()
 
@@ -294,6 +309,49 @@ class AgentClient:
                 jpeg, w, h = encode(img, width, quality)
             frames.append((kind, pack_frame(kind, 0, w, h, jpeg)))
         return key, frames
+
+    # ------------------------------------------------------------ ilova nazorati
+    async def _apps_loop(self) -> None:
+        """Dars vaqtida: har 2 s faol oyna, har 10 s fondagi jarayonlar. Alertlar 60 s dedupe bilan."""
+        fg = getattr(self.platform, "foreground", None)
+        bg = getattr(self.platform, "background", None)
+        if fg is None and bg is None:
+            return
+        loop = asyncio.get_running_loop()
+        next_bg = 0.0
+        while True:
+            fg_s, bg_s = self.apps_interval
+            await asyncio.sleep(fg_s)
+            if not self.lesson_active or not self.connected:
+                next_bg = 0.0
+                continue
+            policy = self.policy
+            alerts = []
+            try:
+                if fg is not None:
+                    cur = await loop.run_in_executor(self._apps_executor, fg)
+                    if cur:
+                        a = check_foreground(policy, *cur)
+                        if a:
+                            alerts.append(a)
+                now = self.clock()
+                if bg is not None and now >= next_bg:
+                    next_bg = now + bg_s
+                    procs, titles = await loop.run_in_executor(self._apps_executor, bg)
+                    alerts.extend(check_background(policy, procs, titles))
+            except Exception:
+                log.exception("ilovalarni tekshirib bo'lmadi")
+            for a in alerts:
+                if not self.lesson_active or not self.connected:
+                    break
+                if not self._deduper.accept(a):
+                    continue
+                try:
+                    await self._send_json(a.message())
+                    self.alerts_sent += 1
+                    log.info("alert: %s %s (%s)", a.kind, a.match, a.process or a.title[:40])
+                except Exception:
+                    log.info("alert yuborilmadi (aloqa yo'q): %s", a.match)
 
     # ------------------------------------------------------------ xavfsizlik
     async def _safety_loop(self) -> None:

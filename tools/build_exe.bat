@@ -10,7 +10,7 @@ if not "%~1"=="" (
   >> agent\build_info.py echo VERSION = "local"
 )
 %PY% -m PyInstaller --noconfirm --clean --onefile --noconsole --name SinfNazorat --paths . ^
-  --hidden-import agent.windows.keyhook --distpath build\dist --workpath build\work --specpath build agent_entry.py
+  --hidden-import agent.windows.keyhook --hidden-import agent.windows.apps --distpath build\dist --workpath build\work --specpath build agent_entry.py
 if not "%~1"=="" git checkout -- agent\build_info.py
 echo.
 echo Tayyor: build\dist\SinfNazorat.exe

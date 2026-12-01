@@ -275,3 +275,28 @@ async def test_policy_normalized(hub):
     assert p == {"mode": "whitelist", "blocklist": ["youtube"], "whitelist": ["code"]}
     p = await hub.set_policy({"mode": "hack"})
     assert p["mode"] == "blocklist"
+
+
+async def test_whitelist_alert_text_and_bad_kind(hub, notifier):
+    a = await add_device(hub)
+    s = hub.agent_connected(a, FakePeer())
+    tp = FakePeer()
+    hub.teacher_connected(tp, TEACHER)
+    await hub.start_lesson()
+    await hub.agent_text(s, {"type": "alert", "kind": "hack", "match": "x"})
+    await hub.agent_text(s, {"type": "alert", "kind": "not_allowed", "match": "notepad.exe",
+                             "process": "notepad.exe", "title": "Untitled - Notepad"})
+    await hub.alerts.drain()
+    assert len(notifier.alerts) == 1
+    assert "Aliyev Vali: ruxsat etilmagan dastur — notepad.exe" in notifier.alerts[0][0]
+    item = tp.last("event")["item"]
+    assert item["kind"] == "alert" and "«Untitled - Notepad»" in item["text"]
+
+
+async def test_policy_pushed_to_agents(hub):
+    a = await add_device(hub)
+    p = FakePeer()
+    hub.agent_connected(a, p)
+    assert p.last("welcome")["policy"]["mode"] == "blocklist"
+    await hub.set_policy({"mode": "whitelist", "blocklist": [], "whitelist": ["code"]})
+    assert p.last("policy") == {"type": "policy", "mode": "whitelist", "blocklist": [], "whitelist": ["code"]}

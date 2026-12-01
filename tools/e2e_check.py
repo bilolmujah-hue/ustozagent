@@ -30,6 +30,14 @@ COUNT = 5
 STATIC = 4  # 5-agent ekrani o'zgarmaydi
 
 
+def put_policy(base: str, policy: dict) -> dict:
+    """DEV bypass: localhost dan initData siz."""
+    req = urllib.request.Request(base + "/api/policy", data=json.dumps(policy).encode(), method="PUT",
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.loads(r.read())
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -94,6 +102,8 @@ async def scenario(base: str, ws_base: str) -> None:
     creds = ensure_enrolled(base, CODE, COUNT, persist=False)
     ok(f"{COUNT} ta agent ro'yxatdan o'tdi (REST /api/enroll)")
     agents = make_agents(base, creds, static_index=STATIC)
+    for _, c in agents:
+        c.apps_interval = (0.5, 1.0)  # tezroq tekshiruv (standart 2 s / 10 s)
     tasks = [asyncio.create_task(c.run_forever()) for _, c in agents]
     ids = [c["device_id"] for c in creds]
     target = ids[0]
@@ -140,6 +150,35 @@ async def scenario(base: str, ws_base: str) -> None:
     await wait_for(lambda: client0.mode == P.MODE_THUMB, 3, "thumb ga qaytmadi")
     ok("katta ko'rinish yopildi: target thumb ga qaytdi")
 
+    # ilova nazorati: blocklist (faol oyna + fondagi jarayon), dedupe, whitelist
+    def alerts_for(did, since_n=0):
+        return [e for e in t.events[since_n:] if e["kind"] == "alert" and e["device_id"] == did]
+    n0 = len(t.events)
+    agents[1][0].app = ("Funny cats - YouTube - Google Chrome", "chrome.exe")
+    await wait_for(lambda: alerts_for(ids[1], n0), 5, "YouTube alert kelmadi")
+    assert "YouTube ochdi" in alerts_for(ids[1], n0)[0]["text"]
+    agents[2][0].bg_processes = ["svchost.exe", "RobloxPlayerBeta.exe"]
+    await wait_for(lambda: alerts_for(ids[2], n0), 5, "fondagi Roblox alert kelmadi")
+    assert "Roblox ochdi" in alerts_for(ids[2], n0)[0]["text"]
+    await asyncio.sleep(3)  # takroriy tekshiruvlar — 60 s ichida qayta alert yo'q
+    assert len(alerts_for(ids[1], n0)) == 1 and len(alerts_for(ids[2], n0)) == 1, "dedupe ishlamadi"
+    agents[1][0].app, agents[2][0].bg_processes = None, []
+    ok("ilova nazorati: faol oynada YouTube va fonda Roblox → alert, 60 s ichida takrorlanmadi")
+
+    pol = put_policy(base, {"mode": "whitelist", "blocklist": ["youtube"], "whitelist": ["code"]})
+    assert pol["mode"] == "whitelist"
+    await wait_for(lambda: agents[3][1].policy.get("mode") == "whitelist", 3, "policy agentga yetmadi")
+    n1 = len(t.events)
+    agents[3][0].app = ("main.py - Visual Studio Code", "Code.exe")
+    await asyncio.sleep(2)
+    assert not alerts_for(ids[3], n1), "ruxsat etilgan ilova uchun alert keldi"
+    agents[3][0].app = ("Untitled - Notepad", "notepad.exe")
+    await wait_for(lambda: alerts_for(ids[3], n1), 5, "whitelist alert kelmadi")
+    assert "ruxsat etilmagan dastur — notepad.exe" in alerts_for(ids[3], n1)[0]["text"]
+    agents[3][0].app = None
+    put_policy(base, {"mode": "blocklist", "blocklist": ["youtube", "roblox"], "whitelist": ["code"]})
+    ok("whitelist: Code ruxsat, Notepad → alert; policy darhol agentlarga yetdi")
+
     # panel yopilsa → idle
     await t.close()
     await wait_for(lambda: all(c.mode == P.MODE_IDLE for _, c in agents), 3, "panel yopilganda idle bo'lmadi")
@@ -170,12 +209,22 @@ async def scenario(base: str, ws_base: str) -> None:
     await wait_for(lambda: not any(p.locked for p, _ in agents[1:]) and not plat0b.locked, 3, "hammasi ochilmadi")
     ok("hammasini blokla / hammasini och ishladi")
 
+    # dars vaqtida agent o'chdi → 30 s dan keyin offline alert
+    n2 = len(t.events)
+    agents[3][1].stop()
+    await wait_for(lambda: any(e["kind"] == "offline" and e["device_id"] == ids[3] for e in t.events[n2:]),
+                   40, "offline alert kelmadi")
+    ev = [e for e in t.events[n2:] if e["kind"] == "offline"][0]
+    assert "agent o'chdi / aloqa uzildi" in ev["text"]
+    ok(f"offline alert: «{ev['text']}»")
+
     # dars tugadi → hammasi ochiladi, kadrlar to'xtaydi
     await t.send(type="lock", device_id=ids[2])
     await wait_for(lambda: agents[2][0].locked, 3, "bloklanmadi")
     await t.send(type="lesson_stop")
-    await wait_for(lambda: not any(p.lesson for p, _ in agents[1:]) and not plat0b.lesson, 5, "dars tugamadi")
-    assert not any(p.locked for p, _ in agents[1:]), "dars tugaganda ochilmadi"
+    alive = [agents[i] for i in (1, 2, 4)]
+    await wait_for(lambda: not any(p.lesson for p, _ in alive) and not plat0b.lesson, 5, "dars tugamadi")
+    assert not any(p.locked for p, _ in alive), "dars tugaganda ochilmadi"
     await asyncio.sleep(0.5)
     t3 = time.monotonic()
     await asyncio.sleep(4)
@@ -192,6 +241,8 @@ async def scenario(base: str, ws_base: str) -> None:
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # Windows konsolida ✓ belgisi
     port = free_port()
     base, ws_base = f"http://127.0.0.1:{port}", f"ws://127.0.0.1:{port}"
     tmp = tempfile.mkdtemp(prefix="sinf-e2e-")
@@ -208,7 +259,7 @@ def main() -> int:
             except OSError:
                 time.sleep(0.1)
         print(f"E2E: server {base}", flush=True)
-        asyncio.run(asyncio.wait_for(scenario(base, ws_base), 120))
+        asyncio.run(asyncio.wait_for(scenario(base, ws_base), 180))
         print("E2E: HAMMASI O'TDI ✅", flush=True)
         return 0
     except AssertionError as e:

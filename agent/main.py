@@ -76,6 +76,7 @@ class DesktopPlatform:
 
     def __init__(self, ui, grabber: ScreenGrabber, on_auth_failed):
         self.ui, self.grabber, self._on_auth_failed = ui, grabber, on_auth_failed
+        self.apps = make_app_monitor()
 
     def grab(self):
         return self.grabber.grab()
@@ -94,6 +95,24 @@ class DesktopPlatform:
 
     def on_auth_failed(self) -> None:
         self._on_auth_failed()
+
+    def foreground(self):
+        return self.apps.foreground() if self.apps else None
+
+    def background(self):
+        return self.apps.background() if self.apps else ([], [])
+
+
+def make_app_monitor():
+    """Ilova nazorati (faqat Windows hozircha; macOS — 9-bosqich)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        from .windows.apps import WindowsApps
+        return WindowsApps()
+    except Exception:
+        log.exception("ilova nazorati ishga tushmadi (pywin32/psutil?)")
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:

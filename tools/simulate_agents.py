@@ -40,6 +40,8 @@ class SimPlatform:
         self.connected = False
         self.auth_failed = False
         self.grabs = 0
+        self.app: tuple[str, str] | None = None     # faol oyna: (sarlavha, jarayon)
+        self.bg_processes: list[str] = []           # fondagi jarayonlar
 
     def grab(self) -> Image.Image:
         self.grabs += 1
@@ -73,6 +75,12 @@ class SimPlatform:
 
     def set_name(self, name: str) -> None:
         self.name = name
+
+    def foreground(self) -> tuple[str, str] | None:
+        return self.app
+
+    def background(self) -> tuple[list[str], list[str]]:
+        return list(self.bg_processes), []
 
     def on_auth_failed(self) -> None:
         self.auth_failed = True
