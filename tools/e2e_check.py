@@ -98,7 +98,7 @@ def ok(text: str):
     print(f"  ✓ {text}", flush=True)
 
 
-async def scenario(base: str, ws_base: str) -> None:
+async def scenario(base: str, ws_base: str, restart_server) -> None:
     creds = ensure_enrolled(base, CODE, COUNT, persist=False)
     ok(f"{COUNT} ta agent ro'yxatdan o'tdi (REST /api/enroll)")
     agents = make_agents(base, creds, static_index=STATIC)
@@ -218,9 +218,22 @@ async def scenario(base: str, ws_base: str) -> None:
     assert "agent o'chdi / aloqa uzildi" in ev["text"]
     ok(f"offline alert: «{ev['text']}»")
 
-    # dars tugadi → hammasi ochiladi, kadrlar to'xtaydi
+    # server dars o'rtasida qayta ishga tushdi (Railway redeploy) → dars va bloklash tiklanadi
     await t.send(type="lock", device_id=ids[2])
     await wait_for(lambda: agents[2][0].locked, 3, "bloklanmadi")
+    await t.close()
+    await asyncio.to_thread(restart_server)
+    await wait_for(lambda: agents[2][1].connected is False, 5, "agent uzilganini sezmadi")
+    t = Teacher(ws_base + "/ws/teacher")
+    await t.open()
+    await wait_for(lambda: agents[2][1].connected and agents[1][1].connected, 15, "agentlar qayta ulanmadi")
+    assert t.state["lesson"]["active"], "server qayta ishga tushgach dars tiklanmadi"
+    assert agents[2][0].locked and agents[2][0].lesson, "qayta ulanganda bloklash yo'qoldi"
+    assert next(d for d in t.state["devices"] if d["id"] == ids[2])["locked"]
+    assert not agents[1][0].locked
+    ok("server qayta ishga tushdi: agentlar qayta ulandi, dars va bloklash saqlandi")
+
+    # dars tugadi → hammasi ochiladi, kadrlar to'xtaydi
     await t.send(type="lesson_stop")
     alive = [agents[i] for i in (1, 2, 4)]
     await wait_for(lambda: not any(p.lesson for p, _ in alive) and not plat0b.lesson, 5, "dars tugamadi")
@@ -249,25 +262,38 @@ def main() -> int:
     env = dict(os.environ, ENROLL_CODE=CODE, DEV_TEACHER_BYPASS="1", DATABASE_PATH=str(Path(tmp) / "e2e.db"),
                PUBLIC_URL=base, BOT_TOKEN="", LOG_LEVEL="WARNING", TEACHER_IDS="1")
     env.pop("RAILWAY_ENVIRONMENT", None)
-    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.main:app", "--port", str(port),
-                               "--log-level", "warning"], cwd=ROOT, env=env)
-    try:
-        for _ in range(100):
+    servers: list[subprocess.Popen] = []
+
+    def start_server() -> None:
+        servers.append(subprocess.Popen([sys.executable, "-m", "uvicorn", "server.main:app", "--port", str(port),
+                                         "--log-level", "warning"], cwd=ROOT, env=env))
+        for _ in range(150):
             try:
                 urllib.request.urlopen(base + "/health", timeout=1)
-                break
+                return
             except OSError:
                 time.sleep(0.1)
+        raise AssertionError("server ishga tushmadi")
+
+    def restart_server() -> None:
+        servers[-1].terminate()
+        servers[-1].wait(10)
+        start_server()
+
+    try:
+        start_server()
         print(f"E2E: server {base}", flush=True)
-        asyncio.run(asyncio.wait_for(scenario(base, ws_base), 180))
+        asyncio.run(asyncio.wait_for(scenario(base, ws_base, restart_server), 240))
         print("E2E: HAMMASI O'TDI ✅", flush=True)
         return 0
     except AssertionError as e:
         print(f"E2E: XATO ❌ {e}", flush=True)
         return 1
     finally:
-        server.terminate()
-        server.wait(10)
+        for s in servers:
+            if s.poll() is None:
+                s.terminate()
+                s.wait(10)
 
 
 if __name__ == "__main__":

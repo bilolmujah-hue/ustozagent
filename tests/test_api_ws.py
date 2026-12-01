@@ -40,6 +40,30 @@ def test_enroll_ip_ban(client):
     assert r.status_code == 429
 
 
+def test_ip_ban_does_not_disconnect_valid_class(client):
+    """Bitta o'quvchi kodni 20 marta noto'g'ri tersa: enroll bloklanadi, lekin to'g'ri tokenli agentlar
+    va haqiqiy ustoz ulanaveradi (sinf bitta NAT IP ortida)."""
+    creds = enroll(client)
+    for _ in range(20):
+        client.post("/api/enroll", json={"code": "xato", "name": "Vali"})
+    assert client.post("/api/enroll", json={"code": ENROLL_CODE, "name": "X"}).status_code == 429
+    with client.websocket_connect("/ws/agent") as ws:
+        ws.send_json({"type": "hello", "device_id": creds["device_id"], "token": creds["token"]})
+        assert ws.receive_json()["type"] == "welcome"
+    with client.websocket_connect("/ws/teacher") as ws:
+        ws.send_json({"type": "auth", "init_data": make_init_data()})
+        assert ws.receive_json()["type"] == "state"
+    r = client.get("/api/policy", headers={"X-Telegram-Init-Data": make_init_data()})
+    assert r.status_code == 200
+    # ban paytida noto'g'ri token → 4429 (agent credentiallarini o'chirmasin), noto'g'ri initData → 429
+    with client.websocket_connect("/ws/agent") as ws:
+        ws.send_json({"type": "hello", "device_id": creds["device_id"], "token": "xato"})
+        with pytest.raises(WebSocketDisconnect) as e:
+            ws.receive_json()
+        assert e.value.code == P.CLOSE_RATE
+    assert client.get("/api/policy", headers={"X-Telegram-Init-Data": "x"}).status_code == 429
+
+
 def test_agent_ws_bad_token(client):
     creds = enroll(client)
     with client.websocket_connect("/ws/agent") as ws:

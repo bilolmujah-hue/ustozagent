@@ -300,3 +300,40 @@ async def test_policy_pushed_to_agents(hub):
     assert p.last("welcome")["policy"]["mode"] == "blocklist"
     await hub.set_policy({"mode": "whitelist", "blocklist": [], "whitelist": ["code"]})
     assert p.last("policy") == {"type": "policy", "mode": "whitelist", "blocklist": [], "whitelist": ["code"]}
+
+
+async def _restart(hub, clock, notifier):
+    from server.hub import Hub
+    await hub.alerts.drain()  # fon yozuvlari tugasin
+    h2 = Hub(hub.db, hub.settings, notifier, clock=clock)
+    await h2.load()
+    return h2
+
+
+async def test_lesson_and_locks_survive_server_restart(hub, clock, notifier):
+    a = await add_device(hub, "Aliyev Vali")
+    b = await add_device(hub, "Karimova Zuhra")
+    await hub.start_lesson()
+    hub.set_locked(a, True)
+    ends = hub.lesson_ends
+    clock.advance(600)
+    h2 = await _restart(hub, clock, notifier)
+    assert h2.lesson_active and h2.lesson_ends == ends and h2.locked == {a}
+    p = FakePeer()
+    h2.agent_connected(a, p)
+    w = p.last("welcome")
+    assert w["locked"] is True and w["lesson"]["active"] and 0 < w["lesson"]["remaining_s"] <= 80 * 60
+    # dars tugadi → qayta ishga tushganda tiklanmaydi
+    await h2.stop_lesson()
+    h3 = await _restart(h2, clock, notifier)
+    assert not h3.lesson_active and h3.locked == set()
+    assert b in h3.devices
+
+
+async def test_expired_lesson_not_restored(hub, clock, notifier):
+    a = await add_device(hub)
+    await hub.start_lesson()
+    hub.set_locked(a, True)
+    clock.advance(91 * 60)  # server o'chiq paytida muddat o'tdi
+    h2 = await _restart(hub, clock, notifier)
+    assert not h2.lesson_active and h2.locked == set()

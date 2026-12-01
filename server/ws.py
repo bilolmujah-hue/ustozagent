@@ -72,17 +72,18 @@ async def agent_ws(ws: WebSocket) -> None:
     hub, settings, tracker = app.state.hub, app.state.settings, app.state.auth_tracker
     ip = client_ip(ws.headers, ws.client.host if ws.client else None, settings.trust_proxy)
     await ws.accept()
-    if tracker.is_banned(ip):
-        await ws.close(CLOSE_RATE, "banned")
-        return
     hello = await _first_json(ws)
     ok = False
     if hello and hello.get("type") == "hello":
         ok = await hub.authenticate_agent(hello.get("device_id"), hello.get("token"))
     if not ok:
+        # IP ban faqat noto'g'ri urinishlarni to'xtatadi: sinf bitta NAT IP ortida, bitta o'quvchining
+        # noto'g'ri urinishlari boshqa (to'g'ri tokenli) agentlarni uzib qo'ymasligi kerak.
+        # Ban paytida 4429 — agent 4401 ni "revoke" deb tushunib credentiallarini o'chirmasin.
+        banned = tracker.is_banned(ip)
         tracker.fail(ip)
         with contextlib.suppress(Exception):
-            await ws.close(CLOSE_AUTH, "auth")
+            await ws.close(CLOSE_RATE if banned else CLOSE_AUTH, "banned" if banned else "auth")
         return
     device_id = hello["device_id"]
     platform = str(hello.get("platform") or "windows")[:16]
@@ -104,18 +105,17 @@ async def teacher_ws(ws: WebSocket) -> None:
     raw_host = ws.client.host if ws.client else None
     ip = client_ip(ws.headers, raw_host, settings.trust_proxy)
     await ws.accept()
-    if tracker.is_banned(ip):
-        await ws.close(CLOSE_RATE, "banned")
-        return
     first = await _first_json(ws)
     teacher = None
     if first and first.get("type") == "auth":
         teacher = authenticate_teacher(str(first.get("init_data") or ""), raw_host, settings)
-    if not teacher:
+    if not teacher:  # haqiqiy ustoz (to'g'ri initData) IP ban bo'lsa ham kiradi
+        banned = tracker.is_banned(ip)
         tracker.fail(ip)
+        message = "Juda ko'p urinish, keyinroq qayta urining" if banned else "Ruxsat yo'q"
         with contextlib.suppress(Exception):
-            await ws.send_json({"type": "error", "message": "Ruxsat yo'q", "fatal": True})
-            await ws.close(CLOSE_AUTH, "auth")
+            await ws.send_json({"type": "error", "message": message, "fatal": True})
+            await ws.close(CLOSE_RATE if banned else CLOSE_AUTH, "auth")
         return
     peer = WsPeer(ws)
     events = await hub.db.recent_events(50)

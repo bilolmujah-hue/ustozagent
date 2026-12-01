@@ -34,12 +34,13 @@ def _ip(request: Request) -> str:
 def require_teacher(request: Request, x_telegram_init_data: str = Header(default="")) -> Teacher:
     tracker = request.app.state.auth_tracker
     ip = _ip(request)
-    if tracker.is_banned(ip):
-        raise HTTPException(429, "Juda ko'p urinish, keyinroq qayta urining")
     teacher = authenticate_teacher(x_telegram_init_data, request.client.host if request.client else None,
                                    request.app.state.settings)
-    if not teacher:
+    if not teacher:  # to'g'ri initData IP ban bo'lsa ham o'tadi (sinf bitta NAT ortida)
+        banned = tracker.is_banned(ip)
         tracker.fail(ip)
+        if banned:
+            raise HTTPException(429, "Juda ko'p urinish, keyinroq qayta urining")
         raise HTTPException(401, "Ruxsat yo'q")
     return teacher
 

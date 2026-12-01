@@ -101,6 +101,28 @@ class Hub:
         for d in await self.db.list_devices():
             self.devices[d.id] = DeviceInfo(d.name, d.platform)
         self.policy = normalize_policy(await self.db.get_setting("policy", DEFAULT_POLICY))
+        await self._restore_live()
+
+    # ------------------------------------------------------------------ dars holatini saqlash
+    # Server qayta ishga tushsa (redeploy/crash) dars va bloklashlar tiklanadi. Kadrlar saqlanmaydi.
+    async def _restore_live(self) -> None:
+        live = await self.db.get_setting("live", None)
+        if not isinstance(live, dict):
+            return
+        started, ends = live.get("lesson_started"), live.get("lesson_ends")
+        if not isinstance(started, (int, float)) or not isinstance(ends, (int, float)) or ends <= self.clock():
+            if started is not None:
+                await self.db.set_setting("live", {})
+            return
+        self.lesson_started, self.lesson_ends = float(started), float(ends)
+        self.locked = {d for d in live.get("locked") or [] if d in self.devices}
+        log.info("dars holati tiklandi: %d daqiqa qoldi, %d ta qurilma bloklangan",
+                 int((ends - self.clock()) // 60), len(self.locked))
+
+    def _save_live(self) -> None:
+        state = {"lesson_started": self.lesson_started, "lesson_ends": self.lesson_ends,
+                 "locked": sorted(self.locked)} if self.lesson_active else {}
+        self.alerts.spawn(self.db.set_setting("live", state))
 
     # ------------------------------------------------------------------ yordamchilar
     @property
@@ -196,7 +218,9 @@ class Hub:
             return False
         name = self.name_of(device_id)
         self.devices.pop(device_id, None)
-        self.locked.discard(device_id)
+        if device_id in self.locked:
+            self.locked.discard(device_id)
+            self._save_live()
         self.thumbs.pop(device_id, None)
         s = self.agents.pop(device_id, None)
         if s:
@@ -377,6 +401,7 @@ class Hub:
             s.peer.send_json({"type": "lesson", **lesson})
         self.recompute_modes()
         self.broadcast_state()
+        self._save_live()
         await self.add_event("lesson", f"Dars boshlandi ({self.hm(now)})" + (f" — {by}" if by else ""))
         return True
 
@@ -400,6 +425,7 @@ class Hub:
             s.peer.send_json({"type": "mode", "mode": MODE_IDLE})
         self.broadcast_teachers({"type": "frames_clear"})
         self.broadcast_state()
+        self._save_live()
         if reason == "auto":
             text = (f"⏰ Dars avtomatik tugatildi ({self.settings.lesson_max_minutes} daqiqa o'tdi). "
                     "Barcha qurilmalar ochildi.")
@@ -423,6 +449,7 @@ class Hub:
         if s:
             s.peer.send_json({"type": "lock", "locked": locked})
         self.broadcast_state()
+        self._save_live()
         return None
 
     def set_locked_all(self, locked: bool) -> tuple[int, str | None]:
@@ -438,6 +465,7 @@ class Hub:
             if s:
                 s.peer.send_json({"type": "lock", "locked": locked})
         self.broadcast_state()
+        self._save_live()
         return len(ids), None
 
     # ------------------------------------------------------------------ davriy tekshiruv
