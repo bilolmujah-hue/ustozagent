@@ -283,3 +283,27 @@ Binary kadr `kind=3` (`KIND_SHARE`), `device_id=0`, ≤600 KB. Bitta vaqtda bitt
 Rejim: ulashish maqsadidagi agent `idle` (thumbnail yo'q), ustoz `share_thumbs on` qilsa `thumb`; `view` (big) ustun.
 To'xtash sabablari: `teacher`, `teacher_left` (ustoz WebSocket'i uzildi/timeout), `lesson_end`, `bot`
 (`/ulashish_toxtat`). Agent o'zi ham yopadi: dars tugasa, server bilan aloqa uzilsa.
+
+## 14. Dizayn tizimi (panel + agent oynalari)
+
+* **Tokenlar** (`panel/app.css` `:root`, `[data-theme]`): bitta urg'u rangi `#4361EE` (oq matn bilan 4.8:1),
+  holat ranglari (online yashil, bloklangan qizil, taqiqlangan ilova sariq, kutilmoqda — urg'u), oraliq 4/8/12/16/20/24/32,
+  radius 8–20, soyalar; harakat 150/200/250 ms, `prefers-reduced-motion` da o'chadi. Matn kontrasti WCAG AA,
+  tugmalar ≥44px, `:focus-visible` halqa.
+* **Shrift:** Inter (variable, lokal `panel/fonts/`, latin + latin-ext — `oʻ gʻ` va apostrof to'g'ri; OFL litsenziya).
+  Ikonlar — inline SVG sprite (`#i-*`), emoji emas.
+* **Mavzu:** Telegram ichida `tg.colorScheme` (+ `themeChanged`), brauzerda almashtirgich (`localStorage sn-theme`,
+  standart — tizim), `?theme=dark|light` (skrinshotlar uchun).
+* **Grid** — container query (yon panel hisobga olinadi): 2 → 3 (≥560) → 4 (≥820) → 5 (≥1000) → 6 (≥1280) → 7 → 8 (≥1900px).
+  Karta 16:9, `object-fit: cover`, holat belgilari, bloklanganda qizil ramka + qulf, alertda sariq ramka (3 daqiqa).
+  `device_list[].alert = {ts, label}` (dars boshlanishi/tugashida tozalanadi).
+* **Holatlar:** skeleton (birinchi `state` gacha va thumbnail kelguncha), "Dars boshlanmagan" (SVG + tugma + notebooklar),
+  "Hali notebook ulanmagan", toast'lar, ulanish uzilganda banner.
+* **Katta ko'rinish:** deyarli to'liq ekran modal, `←/→` almashtirish, `Esc` yopish, qaysi biri (`3 / 20`).
+* **Lenta:** ≥1280px da o'ng yon panel, kichik ekranda pastki varaq (qo'ng'iroqda o'qilmaganlar soni).
+* **Agent** (`agent/ui_theme.py`): o'sha palitra; Tk chizig'i silliqlanmagani uchun ikon/yumaloq shakllar Pillow'da
+  4× chizilib kichraytiriladi (4K/retina tiniq). Bloklash ekrani — qizil emas, tinch ko'k-kulrang, markazda yumshoq nur
+  (dithering bilan), qulf belgisi, "Notebook bloklandi". Belgi — yumaloq "pill" (`-transparentcolor`), qizil nuqta
+  yonib-o'chadi, aloqa yo'q bo'lsa "· aloqa yo'q". Ro'yxatdan o'tish oynasi — faqat ism.
+* **Tekshiruv:** Playwright (Chrome) bilan 390/768/1440/2560 px × qorong'i/yorug' — `docs/screenshots/`.
+  Agent oynalari rasmlari `tools/render_agent_mockups.py` (faqat Pillow — ekran rasmga olinmaydi).

@@ -118,6 +118,7 @@ class Hub:
         self.seen_in_lesson: set[int] = set()
         self.offline_notified: set[int] = set()
         self.share: ShareState | None = None
+        self.last_alert: dict[int, dict] = {}    # device_id → {ts, label} (panel kartasida "taqiqlangan ilova")
 
     async def load(self) -> None:
         for d in await self.db.list_devices():
@@ -183,7 +184,7 @@ class Hub:
     def device_list(self) -> list[dict]:
         items = [
             {"id": did, "name": info.name, "platform": info.platform,
-             "online": did in self.agents, "locked": did in self.locked}
+             "online": did in self.agents, "locked": did in self.locked, "alert": self.last_alert.get(did)}
             for did, info in self.devices.items()
         ]
         return sorted(items, key=lambda d: (d["name"].lower(), d["id"]))
@@ -452,6 +453,9 @@ class Hub:
             text = f"{name}: ruxsat etilmagan dastur — {process or title or '?'}"
         detail = f" — «{title[:80]}»" if title else ""
         await self.add_event("alert", text + detail, s.device_id)
+        self.last_alert[s.device_id] = {"ts": self.clock(),
+                                        "label": pretty_label(match) if kind == "blocked" else (process or title)[:40]}
+        self.broadcast_state()
         self.alerts.submit("app", f"⚠️ {text} ({self.hm()})", s.device_id)
 
     # ------------------------------------------------------------------ ustozlar
@@ -528,6 +532,7 @@ class Hub:
         self.lesson_ends = now + self.settings.lesson_max_minutes * 60
         self.locked.clear()
         self.thumbs.clear()
+        self.last_alert.clear()
         self.offline_since.clear()
         self.offline_notified.clear()
         self.seen_in_lesson = set(self.agents)
@@ -549,6 +554,7 @@ class Hub:
         unlocked = len(self.locked)
         self.locked.clear()
         self.thumbs.clear()  # dars tugadi — xotiradagi kadrlar o'chiriladi
+        self.last_alert.clear()
         self.offline_since.clear()
         self.offline_notified.clear()
         self.seen_in_lesson.clear()

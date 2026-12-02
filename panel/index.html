@@ -1,159 +1,289 @@
 <!doctype html>
-<html lang="uz">
+<html lang="uz" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0B0D12">
   <title>Sinf nazorat</title>
+  <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234361EE'/%3E%3Cpath d='M8 10.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2zM13 24.5h6' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <script>
+    /* mavzu: Telegram → localStorage → tizim (miltillamasligi uchun CSS dan oldin) */
+    (function () {
+      var t = null;
+      try { t = new URLSearchParams(location.search).get("theme") || localStorage.getItem("sn-theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <div id="conn-banner" class="banner hidden" role="status">Ulanish uzildi… qayta ulanmoqda</div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+      <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 7.75-1.4"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.8v14.4a.8.8 0 0 0 1.2.7l11.3-7.2a.8.8 0 0 0 0-1.4L8.2 4.1a.8.8 0 0 0-1.2.7z"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+      <symbol id="i-cast" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2.5"/><path d="M8 21h8M12 17v4M12 13.5V7.5M9 10l3-3 3 3"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2.5"/><path d="M8 21h8M12 17v4"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="11" rx="2"/><path d="M2 19.5h20"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h9M19 6h1M4 12h3M13 12h7M4 18h11M21 18h-1"/><circle cx="16" cy="6" r="2.5"/><circle cx="10" cy="12" r="2.5"/><circle cx="18" cy="18" r="2.5"/></symbol>
+      <symbol id="i-user-plus" viewBox="0 0 24 24"><path d="M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+      <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M2 2l20 20M8.5 16.4a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 4.2-2.7M10.7 5.1A15 15 0 0 1 22 8.8M5 12.9a10 10 0 0 1 5.2-2.8M18.8 12.4a10 10 0 0 0-2-1.6M12 20h.01"/></symbol>
+      <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M5 12.6a10 10 0 0 1 14 0M8.5 16.1a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 20 0M12 20h.01"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></symbol>
+      <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+      <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="17" rx="2.5"/><path d="M8 2.5v4M16 2.5v4M3 10h18"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+    </defs>
+  </svg>
 
-  <header class="top">
-    <div class="title-row">
-      <h1>Sinf nazorat</h1>
-      <span id="lesson-badge" class="badge">Dars yo'q</span>
-      <span class="spacer"></span>
-      <button id="btn-invite" class="icon-btn" title="O'quvchi qo'shish" aria-label="O'quvchi qo'shish">➕</button>
-      <button id="btn-feed" class="icon-btn" title="Ogohlantirishlar" aria-label="Ogohlantirishlar">
-        🔔<span id="feed-count" class="dot-count hidden">0</span>
-      </button>
-      <button id="btn-settings" class="icon-btn" title="Sozlamalar" aria-label="Sozlamalar">⚙️</button>
-      <button id="btn-desktop" class="icon-btn hidden" title="Kompyuterda ochish" aria-label="Kompyuterda ochish">🖥</button>
-      <button id="btn-logout" class="icon-btn hidden" title="Chiqish" aria-label="Chiqish">⎋</button>
+  <a class="skip" href="#grid">Kartalarga o'tish</a>
+  <div id="conn-banner" class="conn-banner" role="status" hidden>
+    <span class="spinner" aria-hidden="true"></span> Ulanish uzildi — qayta ulanmoqda…
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-row">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#i-monitor"/></svg></span>
+        <span class="brand-name">Sinf nazorat</span>
+      </div>
+      <div id="lesson-pill" class="lesson-pill" aria-live="polite">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="lesson-label">Dars boshlanmagan</span>
+        <span id="lesson-timer" class="mono"></span>
+      </div>
+      <div class="stats" aria-label="Holat">
+        <span class="stat"><i class="dot dot-online" aria-hidden="true"></i><b id="stat-online">0</b><span>online</span></span>
+        <span class="stat"><i class="dot dot-offline" aria-hidden="true"></i><b id="stat-offline">0</b><span>offline</span></span>
+        <span class="stat"><svg class="i i-sm c-danger"><use href="#i-lock"/></svg><b id="stat-locked">0</b><span>bloklangan</span></span>
+      </div>
+      <span class="grow"></span>
+      <div class="toolbar">
+        <button id="btn-invite" class="icon-btn" title="O'quvchi qo'shish" aria-label="O'quvchi qo'shish"><svg class="i"><use href="#i-user-plus"/></svg></button>
+        <button id="btn-feed" class="icon-btn feed-toggle" title="Ogohlantirishlar" aria-label="Ogohlantirishlar">
+          <svg class="i"><use href="#i-bell"/></svg><span id="feed-count" class="count" hidden>0</span></button>
+        <button id="btn-settings" class="icon-btn" title="Sozlamalar" aria-label="Sozlamalar"><svg class="i"><use href="#i-sliders"/></svg></button>
+        <button id="btn-theme" class="icon-btn" title="Mavzu" aria-label="Yorug' / qorong'i mavzu" hidden>
+          <svg class="i theme-dark"><use href="#i-sun"/></svg><svg class="i theme-light"><use href="#i-moon"/></svg></button>
+        <button id="btn-desktop" class="icon-btn" title="Kompyuterda ochish" aria-label="Kompyuterda ochish" hidden><svg class="i"><use href="#i-external"/></svg></button>
+        <button id="btn-logout" class="icon-btn" title="Chiqish" aria-label="Chiqish" hidden><svg class="i"><use href="#i-logout"/></svg></button>
+      </div>
     </div>
-    <div class="stats">
-      <span><i class="dot on"></i><b id="stat-online">0</b> online</span>
-      <span><i class="dot off"></i><b id="stat-offline">0</b> offline</span>
-      <span>🔒 <b id="stat-locked">0</b> bloklangan</span>
-      <span id="lesson-timer" class="muted"></span>
+    <div class="mobile-stats" aria-hidden="true">
+      <span class="stat"><i class="dot dot-online"></i><b id="m-online">0</b> online</span>
+      <span class="stat"><i class="dot dot-offline"></i><b id="m-offline">0</b> offline</span>
+      <span class="stat"><svg class="i i-sm c-danger"><use href="#i-lock"/></svg><b id="m-locked">0</b> bloklangan</span>
     </div>
     <div class="actions">
-      <button id="btn-lesson" class="btn primary">Dars boshlash</button>
-      <button id="btn-lock-all" class="btn">🔒 Hammasini blokla</button>
-      <button id="btn-unlock-all" class="btn">🔓 Hammasini och</button>
-      <button id="btn-share" class="btn">📺 Ekranimni ulashish</button>
-    </div>
-    <div id="share-bar" class="share-bar hidden" role="status">
-      <span id="share-text"></span>
-      <label class="small"><input type="checkbox" id="share-thumbs"> Thumbnaillar</label>
-      <button id="share-stop" class="btn danger">To'xtatish</button>
+      <button id="btn-lesson" class="btn btn-primary"><svg class="i"><use href="#i-play"/></svg><span>Dars boshlash</span></button>
+      <button id="btn-share" class="btn btn-accent-soft"><svg class="i"><use href="#i-cast"/></svg><span>Ekranimni ulashish</span></button>
+      <button id="btn-lock-all" class="btn"><svg class="i"><use href="#i-lock"/></svg><span>Hammasini blokla</span></button>
+      <button id="btn-unlock-all" class="btn"><svg class="i"><use href="#i-unlock"/></svg><span>Hammasini och</span></button>
     </div>
   </header>
 
-  <main>
-    <section id="pending" class="pending hidden" aria-label="Kutilayotganlar">
-      <h2>📥 Kutilayotganlar <span id="pending-count" class="badge"></span></h2>
-      <ul id="pending-list"></ul>
-    </section>
-    <div id="grid" class="grid"></div>
-    <div id="empty" class="empty hidden">Hali birorta notebook ro'yxatdan o'tmagan.<br>
-      <button id="btn-invite-empty" class="btn primary">➕ O'quvchi qo'shish</button></div>
-  </main>
+  <div id="share-bar" class="share-bar" role="status" hidden>
+    <span class="share-live" aria-hidden="true"><svg class="i"><use href="#i-cast"/></svg></span>
+    <div class="share-info">
+      <b id="share-title">Ekraningiz ulashilmoqda</b>
+      <span id="share-meta" class="muted"></span>
+    </div>
+    <label class="switch" id="share-thumbs-wrap"><input type="checkbox" id="share-thumbs"><span class="switch-ui" aria-hidden="true"></span><span>Thumbnaillar</span></label>
+    <button id="share-stop" class="btn btn-danger btn-sm"><svg class="i"><use href="#i-stop"/></svg><span>To'xtatish</span></button>
+  </div>
+
+  <div class="layout">
+    <main class="content" id="main">
+      <section id="pending" class="pending" aria-labelledby="pending-h" hidden>
+        <div class="section-head">
+          <svg class="i c-accent"><use href="#i-inbox"/></svg>
+          <h2 id="pending-h">Kutilayotganlar</h2><span id="pending-count" class="badge badge-accent"></span>
+          <span class="muted small">— notebook ulanmoqchi, tasdiqlang</span>
+        </div>
+        <ul id="pending-list" class="pending-list"></ul>
+      </section>
+
+      <section id="idle" class="empty" hidden>
+        <div class="empty-art" aria-hidden="true">
+          <svg viewBox="0 0 120 96" class="art"><rect x="14" y="14" width="92" height="58" rx="8" class="art-screen"/><rect x="24" y="24" width="32" height="20" rx="3" class="art-tile"/><rect x="64" y="24" width="32" height="20" rx="3" class="art-tile"/><rect x="24" y="48" width="32" height="16" rx="3" class="art-tile"/><rect x="64" y="48" width="32" height="16" rx="3" class="art-tile"/><path d="M4 80h112" class="art-line"/><circle cx="96" cy="70" r="16" class="art-badge"/><path d="m92 63 10 7-10 7z" class="art-play"/></svg>
+        </div>
+        <h2>Dars boshlanmagan</h2>
+        <p class="muted">Dars boshlanganda o'quvchilar ekrani shu yerda jonli ko'rinadi. Tizim faqat dars vaqtida
+          ishlaydi — hozir hech qanday kuzatuv yo'q.</p>
+        <button id="btn-lesson-empty" class="btn btn-primary btn-lg"><svg class="i"><use href="#i-play"/></svg><span>Darsni boshlash</span></button>
+        <div id="idle-roster" class="roster" aria-label="Notebooklar"></div>
+      </section>
+
+      <section id="empty" class="empty" hidden>
+        <div class="empty-art" aria-hidden="true">
+          <svg viewBox="0 0 120 96" class="art"><rect x="22" y="18" width="76" height="48" rx="7" class="art-screen"/><path d="M10 76h100" class="art-line"/><circle cx="60" cy="42" r="13" class="art-badge"/><path d="M60 36v12M54 42h12" class="art-plus"/></svg>
+        </div>
+        <h2>Hali notebook ulanmagan</h2>
+        <p class="muted">O'quvchilarga havola yuboring: ular dasturni o'rnatib, ismini yozadi. So'rovlar shu yerda
+          va Telegram botda chiqadi.</p>
+        <button id="btn-invite-empty" class="btn btn-primary btn-lg"><svg class="i"><use href="#i-user-plus"/></svg><span>O'quvchi qo'shish</span></button>
+      </section>
+
+      <div id="grid" class="grid" aria-label="O'quvchilar ekranlari" tabindex="-1"></div>
+    </main>
+
+    <aside id="feed" class="feed-panel" aria-labelledby="feed-h">
+      <div class="panel-head">
+        <h2 id="feed-h">Ogohlantirishlar</h2>
+        <span class="grow"></span>
+        <button class="icon-btn feed-close" data-close="feed" aria-label="Yopish"><svg class="i"><use href="#i-x"/></svg></button>
+      </div>
+      <ul id="feed-list" class="feed-list"></ul>
+    </aside>
+  </div>
 
   <!-- Katta ko'rinish -->
-  <div id="viewer" class="overlay hidden" role="dialog" aria-modal="true">
+  <div id="viewer" class="modal" role="dialog" aria-modal="true" aria-labelledby="viewer-name" hidden>
     <div class="viewer">
       <div class="viewer-head">
-        <i id="viewer-dot" class="dot"></i>
-        <b id="viewer-name"></b>
-        <span id="viewer-lock" class="lock-tag hidden">🔒 Bloklangan</span>
-        <span class="spacer"></span>
-        <button id="viewer-close" class="icon-btn" aria-label="Yopish">✕</button>
+        <i id="viewer-dot" class="dot" aria-hidden="true"></i>
+        <h2 id="viewer-name"></h2>
+        <span id="viewer-badge" class="badge"></span>
+        <span class="grow"></span>
+        <span id="viewer-pos" class="muted small mono"></span>
+        <button id="viewer-prev" class="icon-btn" aria-label="Oldingi (←)" title="Oldingi (←)"><svg class="i"><use href="#i-left"/></svg></button>
+        <button id="viewer-next" class="icon-btn" aria-label="Keyingi (→)" title="Keyingi (→)"><svg class="i"><use href="#i-right"/></svg></button>
+        <button id="viewer-close" class="icon-btn" aria-label="Yopish (Esc)" title="Yopish (Esc)"><svg class="i"><use href="#i-x"/></svg></button>
       </div>
       <div class="viewer-screen">
         <img id="viewer-img" alt="">
-        <div id="viewer-placeholder" class="placeholder">Kutilmoqda…</div>
+        <div id="viewer-ph" class="viewer-ph"><span class="spinner" aria-hidden="true"></span><span id="viewer-ph-text">Kutilmoqda…</span></div>
       </div>
-      <div class="viewer-actions">
-        <button id="viewer-lock-btn" class="btn danger">🔒 Blokla</button>
+      <div class="viewer-foot">
+        <span class="muted small kbd-hint"><kbd>←</kbd> <kbd>→</kbd> almashtirish · <kbd>Esc</kbd> yopish</span>
+        <span class="grow"></span>
+        <button id="viewer-lock-btn" class="btn btn-danger"><svg class="i"><use href="#i-lock"/></svg><span>Bloklash</span></button>
       </div>
     </div>
   </div>
 
-  <!-- Ogohlantirishlar lentasi -->
-  <aside id="feed" class="sheet hidden" aria-label="Ogohlantirishlar">
-    <div class="sheet-head"><b>Ogohlantirishlar</b><span class="spacer"></span>
-      <button class="icon-btn" data-close="feed" aria-label="Yopish">✕</button></div>
-    <ul id="feed-list" class="feed"></ul>
-  </aside>
+  <div id="backdrop" class="backdrop" hidden></div>
 
-  <!-- O'quvchi qo'shish: havola + QR -->
-  <aside id="invite" class="sheet hidden" aria-label="O'quvchi qo'shish">
-    <div class="sheet-head"><b>O'quvchi qo'shish</b><span class="spacer"></span>
-      <button class="icon-btn" data-close="invite" aria-label="Yopish">✕</button></div>
-    <div class="invite-body">
-    <p class="muted small">O'quvchi notebookda havolani ochib, dasturni o'rnatadi va ismini yozadi.
-      So'rov shu yerda va botda chiqadi — siz qabul qilasiz.</p>
-    <div class="invite-qr"><img id="invite-qr" alt="QR kod"></div>
-    <a id="invite-url" class="invite-url" target="_blank" rel="noopener"></a>
-    <p id="invite-status" class="muted small"></p>
-    <textarea id="invite-text" class="invite-text" rows="9" readonly></textarea>
-    <div class="invite-actions">
-      <button id="invite-copy" class="btn primary">📋 Matnni nusxalash</button>
-      <button id="invite-share" class="btn">📤 Telegramda ulashish</button>
-    </div>
+  <!-- O'quvchi qo'shish -->
+  <aside id="invite" class="sheet" role="dialog" aria-modal="true" aria-labelledby="invite-h" hidden>
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="panel-head"><h2 id="invite-h">O'quvchi qo'shish</h2><span class="grow"></span>
+      <button class="icon-btn" data-close="invite" aria-label="Yopish"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="sheet-body">
+      <p class="muted">O'quvchi notebookda havolani ochib dasturni o'rnatadi va ismini yozadi. So'rov shu yerda va botda
+        chiqadi — siz qabul qilasiz.</p>
+      <div class="qr-card"><img id="invite-qr" alt="Yuklab olish havolasi QR kodi" width="200" height="200"></div>
+      <a id="invite-url" class="link-box mono" target="_blank" rel="noopener"></a>
+      <p id="invite-status" class="muted small"></p>
+      <label class="field-label" for="invite-text">Guruhga yuborish uchun matn</label>
+      <textarea id="invite-text" class="textarea" rows="8" readonly></textarea>
+      <div class="row-2">
+        <button id="invite-copy" class="btn btn-primary"><svg class="i"><use href="#i-copy"/></svg><span>Nusxalash</span></button>
+        <button id="invite-share" class="btn"><svg class="i"><use href="#i-send"/></svg><span>Telegramda ulashish</span></button>
+      </div>
     </div>
   </aside>
 
   <!-- Ekranni ulashish -->
-  <aside id="share-sheet" class="sheet hidden" aria-label="Ekranimni ulashish">
-    <div class="sheet-head"><b>Ekranimni ulashish</b><span class="spacer"></span>
-      <button class="icon-btn" data-close="share-sheet" aria-label="Yopish">✕</button></div>
-    <div class="invite-body">
-      <div id="share-tg" class="hidden">
-        <p>Bu funksiya kompyuterdagi brauzerda ishlaydi (Chrome, Edge).</p>
-        <button id="share-open-desktop" class="btn primary wide">🖥 Kompyuterda ochish</button>
+  <aside id="share-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="share-h" hidden>
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="panel-head"><h2 id="share-h">Ekranimni ulashish</h2><span class="grow"></span>
+      <button class="icon-btn" data-close="share-sheet" aria-label="Yopish"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="sheet-body">
+      <div id="share-tg" class="info-card" hidden>
+        <span class="info-icon"><svg class="i"><use href="#i-monitor"/></svg></span>
+        <div><b>Bu funksiya kompyuterdagi brauzerda ishlaydi</b>
+          <p id="share-tg-text" class="muted small">Panelni Chrome yoki Edge'da oching — ekraningizni bir bosishda
+            o'quvchilar notebookiga chiqarasiz.</p></div>
+        <button id="share-open-desktop" class="btn btn-primary btn-block"><svg class="i"><use href="#i-external"/></svg><span>Kompyuterda ochish</span></button>
       </div>
       <div id="share-form">
-        <h3>Kimga</h3>
-        <label class="radio"><input type="radio" name="share-to" value="all" checked> Hammaga</label>
-        <label class="radio"><input type="radio" name="share-to" value="some"> Tanlangan o'quvchilarga</label>
-        <ul id="share-pick" class="students hidden"></ul>
-        <h3>Nima ko'rsatiladi</h3>
-        <label class="radio"><input type="radio" name="share-preset" value="text" checked> Slayd, kod, matn (aniq, 2 kadr/s)</label>
-        <label class="radio"><input type="radio" name="share-preset" value="video"> Video, animatsiya (silliq, 4 kadr/s)</label>
-        <label class="radio"><input type="checkbox" id="share-thumbs-start"> O'quvchilar thumbnaillari ham kelsin</label>
-        <button id="share-start" class="btn primary wide">📺 Ulashishni boshlash</button>
-        <p class="muted small">Brauzer qaysi ekran yoki oynani ulashishni so'raydi. O'quvchilar notebookida to'liq
-          ekranli oyna ochiladi; to'xtatsangiz yoki dars tugasa — darhol yopiladi.</p>
+        <span class="field-label">Kimga</span>
+        <div class="segmented" role="radiogroup" aria-label="Kimga">
+          <label><input type="radio" name="share-to" value="all" checked><span>Hammaga</span></label>
+          <label><input type="radio" name="share-to" value="some"><span>Tanlanganlarga</span></label>
+        </div>
+        <ul id="share-pick" class="pick-list" hidden></ul>
+        <span class="field-label">Nima ko'rsatiladi</span>
+        <div class="choice-list" role="radiogroup" aria-label="Rejim">
+          <label class="choice"><input type="radio" name="share-preset" value="text" checked>
+            <span><b>Slayd, kod, matn</b><small class="muted">Aniq tasvir · 2 kadr/s · kam trafik</small></span></label>
+          <label class="choice"><input type="radio" name="share-preset" value="video">
+            <span><b>Video, animatsiya</b><small class="muted">Silliqroq · 4 kadr/s · ko'p trafik</small></span></label>
+        </div>
+        <label class="switch switch-row"><input type="checkbox" id="share-thumbs-start"><span class="switch-ui" aria-hidden="true"></span>
+          <span>O'quvchilar thumbnaillari ham kelsin</span></label>
+        <button id="share-start" class="btn btn-primary btn-block btn-lg"><svg class="i"><use href="#i-cast"/></svg><span>Ulashishni boshlash</span></button>
+        <p class="muted small">Brauzer qaysi ekran yoki oynani ulashishni so'raydi. O'quvchilar notebookida to'liq ekranli
+          oyna ochiladi; to'xtatsangiz, tabni yopsangiz yoki dars tugasa — darhol yopiladi.</p>
       </div>
     </div>
   </aside>
 
   <!-- Sozlamalar -->
-  <aside id="settings" class="sheet hidden" aria-label="Sozlamalar">
-    <div class="sheet-head"><b>Sozlamalar</b><span class="spacer"></span>
-      <button class="icon-btn" data-close="settings" aria-label="Yopish">✕</button></div>
-    <div class="tabs">
-      <button class="tab active" data-tab="tab-apps">Ilovalar</button>
-      <button class="tab" data-tab="tab-students">O'quvchilar</button>
+  <aside id="settings" class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-h" hidden>
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="panel-head"><h2 id="settings-h">Sozlamalar</h2><span class="grow"></span>
+      <button class="icon-btn" data-close="settings" aria-label="Yopish"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-tab="tab-apps">Ilovalar</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="tab-students">O'quvchilar</button>
     </div>
-    <section id="tab-apps" class="tab-body">
-      <label class="radio"><input type="radio" name="pmode" value="blocklist"> Blocklist — ro'yxatdagilar taqiqlangan</label>
-      <label class="radio"><input type="radio" name="pmode" value="whitelist"> Whitelist — faqat ro'yxatdagilar ruxsat</label>
-      <h3>Taqiqlangan so'zlar (blocklist)</h3>
-      <div id="blocklist" class="chips"></div>
-      <form class="add-row" data-list="blocklist"><input placeholder="masalan: youtube" maxlength="64"><button class="btn">Qo'shish</button></form>
-      <h3>Ruxsat etilgan ilovalar (whitelist)</h3>
-      <p class="muted small">Jarayon nomi yoki oyna sarlavhasidan bir qism: chrome, code, python, word…
-        Tizim oynalari (Explorer, Start menyu va h.k.) doim ruxsat. Whitelist rejimida ham blocklistdagi
-        so'zlar (masalan, Chrome ichida YouTube) xabar beradi.</p>
-      <div id="whitelist" class="chips"></div>
-      <form class="add-row" data-list="whitelist"><input placeholder="masalan: code" maxlength="64"><button class="btn">Qo'shish</button></form>
-      <button id="btn-save-policy" class="btn primary wide">Saqlash</button>
-      <p id="policy-status" class="muted small"></p>
-    </section>
-    <section id="tab-students" class="tab-body hidden">
-      <ul id="student-list" class="students"></ul>
-    </section>
+    <div class="sheet-body">
+      <section id="tab-apps" role="tabpanel">
+        <div class="choice-list">
+          <label class="choice"><input type="radio" name="pmode" value="blocklist">
+            <span><b>Blocklist</b><small class="muted">Ro'yxatdagi so'zlar taqiqlangan, qolgani ruxsat</small></span></label>
+          <label class="choice"><input type="radio" name="pmode" value="whitelist">
+            <span><b>Whitelist</b><small class="muted">Faqat ro'yxatdagi ilovalar ruxsat</small></span></label>
+        </div>
+        <span class="field-label">Taqiqlangan so'zlar</span>
+        <div id="blocklist" class="chips"></div>
+        <form class="add-row" data-list="blocklist"><input class="input" placeholder="masalan: youtube" maxlength="64" aria-label="Taqiqlangan so'z"><button class="btn"><svg class="i"><use href="#i-plus"/></svg><span>Qo'shish</span></button></form>
+        <span class="field-label">Ruxsat etilgan ilovalar</span>
+        <p class="muted small">Jarayon nomi yoki oyna sarlavhasidan bir qism: chrome, code, python, word… Tizim oynalari
+          doim ruxsat. Whitelist rejimida ham blocklistdagi so'zlar (masalan, Chrome ichida YouTube) xabar beradi.</p>
+        <div id="whitelist" class="chips"></div>
+        <form class="add-row" data-list="whitelist"><input class="input" placeholder="masalan: code" maxlength="64" aria-label="Ruxsat etilgan ilova"><button class="btn"><svg class="i"><use href="#i-plus"/></svg><span>Qo'shish</span></button></form>
+        <button id="btn-save-policy" class="btn btn-primary btn-block"><svg class="i"><use href="#i-check"/></svg><span>Saqlash</span></button>
+      </section>
+      <section id="tab-students" role="tabpanel" hidden>
+        <ul id="student-list" class="student-list"></ul>
+      </section>
+    </div>
   </aside>
 
-  <div id="toast" class="toast hidden"></div>
-  <div id="fatal" class="fatal hidden"><div><h2 id="fatal-title">Ruxsat yo'q</h2><p id="fatal-text">Panel faqat
-    ustozlar uchun. Telegram botda /panel yuboring va «Kompyuterda ochish» ni bosing.</p></div></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <div id="fatal" class="fatal" hidden>
+    <div class="fatal-card">
+      <span class="fatal-icon"><svg class="i"><use href="#i-shield"/></svg></span>
+      <h2 id="fatal-title">Kirish kerak</h2>
+      <p id="fatal-text" class="muted">Panel faqat ustozlar uchun. Telegram botda <b>/panel</b> yuboring va
+        «Kompyuterda ochish» ni bosing — havola shu brauzerda xavfsiz sessiya ochadi.</p>
+    </div>
+  </div>
 
   <script src="share.js"></script>
   <script src="app.js"></script>

@@ -337,3 +337,17 @@ async def test_expired_lesson_not_restored(hub, clock, notifier):
     clock.advance(91 * 60)  # server o'chiq paytida muddat o'tdi
     h2 = await _restart(hub, clock, notifier)
     assert not h2.lesson_active and h2.locked == set()
+
+
+async def test_card_alert_state(hub):
+    """Panel kartasida "taqiqlangan ilova" belgisi: oxirgi alert device_list da, dars tugasa tozalanadi."""
+    a = await add_device(hub)
+    s = hub.agent_connected(a, FakePeer())
+    await hub.start_lesson()
+    tp = FakePeer()
+    hub.teacher_connected(tp, TEACHER)
+    await hub.agent_text(s, {"type": "alert", "kind": "blocked", "match": "youtube", "title": "Cats - YouTube"})
+    d = tp.last("state")["devices"][0]
+    assert d["alert"]["label"] == "YouTube" and d["alert"]["ts"] == hub.clock()
+    await hub.stop_lesson()
+    assert tp.last("state")["devices"][0]["alert"] is None

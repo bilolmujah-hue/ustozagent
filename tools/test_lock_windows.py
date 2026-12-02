@@ -33,6 +33,8 @@ def press_win_key() -> None:
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # Windows konsolida ✓ belgisi
     p = argparse.ArgumentParser()
     p.add_argument("--seconds", type=float, default=15)
     p.add_argument("--auto", action="store_true")
@@ -58,7 +60,7 @@ def main() -> int:
             press_win_key()
             time.sleep(0.5)
             img = ScreenGrabber().grab()  # alohida oqim — o'z mss obyekti; faqat xotirada
-            px = img.getpixel((img.width // 2, int(img.height * 0.15)))
+            px = img.getpixel((int(img.width * 0.05), int(img.height * 0.05)))  # burchak — toza fon
             result["pixel"] = px
             result["blocked"] = ui._keyhook().blocked
             result["windows"] = len(ui.lock_windows)

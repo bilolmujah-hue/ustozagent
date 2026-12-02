@@ -72,3 +72,32 @@ def test_drop_foreign_server(monkeypatch):
     assert main.drop_foreign_server(plain) is plain
     monkeypatch.setattr(build_info, "SERVER_URL", "")         # dev build: config dagi manzil kerak
     assert main.drop_foreign_server(stale) is stale
+
+
+def test_share_fit_and_decoder():
+    """Ustoz ekrani: nisbat saqlanadi, dekoder faqat eng oxirgi kadrni ishlaydi."""
+    import io
+    import threading
+
+    from PIL import Image
+
+    from agent.ui_share import ShareDecoder, fit
+    assert fit(Image.new("RGB", (1600, 900)), 1920, 1200).size == (1920, 1080)
+    assert fit(Image.new("RGB", (1600, 1000)), 1366, 768).size == (1229, 768)
+    got, done = [], threading.Event()
+    dec = ShareDecoder(lambda imgs: (got.append([im.size for im in imgs]), done.set()))
+    dec.set_sizes([(800, 450), (1024, 768)])
+    buf = io.BytesIO()
+    Image.new("RGB", (1600, 900), (10, 20, 30)).save(buf, "JPEG")
+    dec.submit(buf.getvalue())
+    assert done.wait(5)
+    assert got[0] == [(800, 450), (1024, 576)]
+
+
+def test_lock_background_corners_clean():
+    from agent import ui_theme as th
+    from agent.ui_tk import LOCK_BG, _lock_background
+    img = _lock_background(640, 360, 320, 158, 1.0)
+    rgb = th._rgb(LOCK_BG)
+    assert img.getpixel((10, 10)) == rgb and img.getpixel((630, 350)) == rgb
+    assert img.getpixel((320, 100)) != rgb  # markazda nur/belgi

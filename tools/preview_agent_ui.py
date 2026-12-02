@@ -1,9 +1,9 @@
 """Agent oynalarini serversiz ko'rish (dizayn tekshiruvi).
 
-    python tools/preview_agent_ui.py enroll|pending|error|lock|indicator|share [--shot docs/screenshots/x.png]
+    python tools/preview_agent_ui.py enroll|pending|error|lock|indicator|share [--seconds 5]
 
---shot: faqat shu dastur oynasi (interfeys dizayni) rasmga olinadi va dastur chiqadi.
-O'quvchi ekrani emas — "ustoz ekrani" oynasi ham sintetik rasm bilan ko'rsatiladi.
+Ekran rasmga olinmaydi (loyiha qoidasi). Hujjat uchun rasmlar: tools/render_agent_mockups.py (faqat Pillow).
+"Ustoz ekrani" oynasi sintetik slayd bilan ko'rsatiladi. Bloklash/ulashish oynasidan chiqish: --seconds.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from PIL import Image, ImageDraw, ImageGrab  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
 from agent.main import set_dpi_aware  # noqa: E402
 
@@ -35,15 +35,13 @@ def synthetic_slide(w: int = 1600, h: int = 900) -> Image.Image:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("what", choices=["enroll", "pending", "error", "lock", "indicator", "share", "share-lock"])
-    ap.add_argument("--shot", type=Path)
-    ap.add_argument("--seconds", type=float, default=0, help="shuncha soniyadan keyin yopish")
+    ap.add_argument("--seconds", type=float, default=8, help="shuncha soniyadan keyin yopish (standart 8)")
     args = ap.parse_args()
     set_dpi_aware()
     from agent.ui_tk import TkUI
 
     ui = TkUI(monitors=lambda: [])
     ui.name = "Aliyev Vali"
-    target = {"win": None}
 
     if args.what in ("enroll", "pending", "error"):
         def submit(server, name, code):
@@ -52,18 +50,15 @@ def main() -> int:
                 raise RuntimeError("Serverga ulanib bo'lmadi. Internetni tekshiring")
             return {"device_id": 1, "token": "x", "name": name, "status": "pending"}
         ui.show_enroll("https://example", ask_server=False, submit=submit, on_success=lambda r, s: None)
-        target["win"] = ui.enroll_window.win
         if args.what in ("pending", "error"):
             ui.enroll_window.name_var.set("Aliyev Vali")
             ui.root.after(300, ui.enroll_window._go)
     elif args.what == "lock":
         ui._set_lesson(True)
         ui._apply_lock(True)
-        target["win"] = ui.lock_windows[0]
     elif args.what == "indicator":
         ui._set_lesson(True)
         ui._set_connected(True)
-        target["win"] = ui.indicator
     elif args.what in ("share", "share-lock"):
         ui._set_lesson(True)
         ui._set_connected(True)
@@ -74,27 +69,12 @@ def main() -> int:
         ui.root.after(200, lambda: ui.share_frame(buf.getvalue()))
         if args.what == "share-lock":
             ui._apply_lock(True)
-        target["win"] = ui.share_windows[0]
 
-    def shoot():
-        win = target["win"]
-        if args.shot and win is not None:
-            win.update()
-            x, y = win.winfo_rootx(), win.winfo_rooty()
-            w, h = win.winfo_width(), win.winfo_height()
-            if args.what == "indicator":
-                pad = 24  # belgi atrofidagi fon ham ko'rinsin
-                x, y, w, h = x - pad, y - pad, w + 2 * pad, h + 2 * pad
-            args.shot.parent.mkdir(parents=True, exist_ok=True)
-            ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True).save(args.shot)
-            print("saqlandi:", args.shot)
+    def close():
         ui._keyhook().stop()
         ui.root.destroy()
 
-    if args.shot:
-        ui.root.after(1800, shoot)
-    elif args.seconds:
-        ui.root.after(int(args.seconds * 1000), shoot)
+    ui.root.after(int(args.seconds * 1000), close)
     ui.run()
     return 0
 

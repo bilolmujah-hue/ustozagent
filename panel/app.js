@@ -1,54 +1,75 @@
-/* Sinf nazorat — ustoz paneli (Telegram Web App, frameworksiz). */
+/* Sinf nazorat — ustoz paneli. Bitta sahifa ikki joyda: Telegram Web App (initData) va kompyuter brauzeri
+ * (HttpOnly cookie sessiya). Frameworksiz. */
 (() => {
   "use strict";
 
   const tg = window.Telegram && window.Telegram.WebApp;
-  if (tg) { tg.ready(); tg.expand(); }
   const initData = (tg && tg.initData) || "";   // brauzerda bo'sh — cookie sessiya (yoki lokal DEV bypass)
   const isTelegram = !!initData;
+  if (tg && isTelegram) { tg.ready(); tg.expand(); }
 
   const HEADER = 10;                            // binary kadr headeri (shared/protocol.py)
   const KIND_THUMB = 1, KIND_BIG = 2;
+  const ALERT_SHOW_S = 180;                     // kartada "taqiqlangan ilova" belgisi shuncha turadi
 
   const $ = (id) => document.getElementById(id);
-  const state = { lesson: { active: false }, devices: [], pending: [], policy: { mode: "blocklist", blocklist: [], whitelist: [] }, serverOffset: 0 };
-  const cards = new Map();      // device_id -> {root, img, ph, name, dot, btn, lockIcon}
+  const state = { ready: false, lesson: { active: false }, devices: [], pending: [], share: { active: false },
+    policy: { mode: "blocklist", blocklist: [], whitelist: [] }, serverOffset: 0, me: null };
+  const cards = new Map();      // device_id -> card elementlari
   const thumbUrls = new Map();  // device_id -> objectURL
   let bigUrl = null;
   let viewing = null;           // katta ko'rinishdagi device_id
   let ws = null, retry = 0, pingTimer = null, fatal = false, resendView = false;
   let events = [], unseen = 0;
   let draftPolicy = null;
+  let openSheetId = null;
 
   // ------------------------------------------------------------ yordamchilar
-  const haptic = (t = "light") => { try { tg && tg.HapticFeedback.impactOccurred(t); } catch (_) {} };
-  function toast(text) {
-    const el = $("toast"); el.textContent = text; el.classList.remove("hidden");
-    clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add("hidden"), 2600);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const icon = (name, cls = "i") => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", cls); svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "#i-" + name); svg.appendChild(use); return svg;
+  };
+  const setBtn = (btn, iconName, label) => { btn.replaceChildren(icon(iconName), el("span", null, label)); };
+  const haptic = (t = "light") => { try { isTelegram && tg.HapticFeedback.impactOccurred(t); } catch (_) {} };
+  const now = () => Date.now() / 1000 + state.serverOffset;
+  const hm = (ts) => new Date(ts * 1000).toLocaleTimeString("uz-UZ", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tashkent", hour12: false });
+  const deviceById = (id) => state.devices.find((d) => d.id === id);
+  const alertOf = (d) => (d.alert && now() - d.alert.ts < ALERT_SHOW_S ? d.alert : null);
+
+  function toast(text, kind = "info") {
+    const box = $("toasts");
+    const t = el("div", "toast t-" + kind);
+    t.setAttribute("role", kind === "error" ? "alert" : "status");
+    const ic = { info: "bell", ok: "check", warn: "alert", error: "alert" }[kind] || "bell";
+    t.append(icon(ic), el("span", null, text));
+    box.appendChild(t);
+    while (box.children.length > 3) box.firstChild.remove();
+    setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 220); }, 3200);
   }
   function confirmBox(text) {
     return new Promise((res) => {
-      if (tg && tg.showConfirm && tg.platform !== "unknown") tg.showConfirm(text, res);
+      if (isTelegram && tg.showConfirm) tg.showConfirm(text, res);
       else res(window.confirm(text));
     });
   }
-  const hm = (ts) => new Date(ts * 1000).toLocaleTimeString("uz-UZ", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tashkent" });
-  const deviceById = (id) => state.devices.find((d) => d.id === id);
 
-  function setObjectUrl(img, map, id, blob) {
-    const url = URL.createObjectURL(blob);
-    const old = map.get(id);
-    img.src = url;
-    map.set(id, url);
-    if (old) URL.revokeObjectURL(old);   // xotira oqib ketmasin
+  // ------------------------------------------------------------ mavzu
+  function applyTheme(theme, persist) {
+    document.documentElement.dataset.theme = theme;
+    const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+    document.querySelector('meta[name="theme-color"]').setAttribute("content", bg);
+    if (persist) { try { localStorage.setItem("sn-theme", theme); } catch (_) {} }
+    if (isTelegram) { try { tg.setHeaderColor(bg); tg.setBackgroundColor(bg); } catch (_) {} }
   }
-  function clearThumbs() {
-    for (const [id, url] of thumbUrls) {
-      URL.revokeObjectURL(url);
-      const c = cards.get(id); if (c) c.img.removeAttribute("src");
-    }
-    thumbUrls.clear();
-    if (bigUrl) { URL.revokeObjectURL(bigUrl); bigUrl = null; $("viewer-img").removeAttribute("src"); }
+  if (isTelegram) {
+    applyTheme(tg.colorScheme === "light" ? "light" : "dark");
+    tg.onEvent && tg.onEvent("themeChanged", () => applyTheme(tg.colorScheme === "light" ? "light" : "dark"));
+  } else {
+    $("btn-theme").hidden = false;
+    $("btn-theme").addEventListener("click", () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true));
   }
 
   // ------------------------------------------------------------ WebSocket
@@ -61,52 +82,57 @@
       retry = 0;
       resendView = viewing !== null;
       clearInterval(pingTimer);
-      pingTimer = setInterval(() => send({ type: "ping" }), 15000);
+      pingTimer = setInterval(() => send({ type: "ping" }, true), 15000);
     };
     ws.onmessage = (e) => (typeof e.data === "string" ? onJson(JSON.parse(e.data)) : onFrame(e.data));
     ws.onclose = () => {
       clearInterval(pingTimer);
       if (screenShare && screenShare.active) screenShare.stop("disconnect");
       if (fatal) return;
-      $("conn-banner").classList.remove("hidden");
+      $("conn-banner").hidden = false;
       const delay = Math.min(1000 * 2 ** retry, 5000);
       retry++;
       setTimeout(connect, delay);
     };
     ws.onerror = () => { try { ws.close(); } catch (_) {} };
   }
-  function send(msg) {
+  function send(msg, quiet = false) {
     if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(msg)); return true; }
-    toast("Ulanish yo'q"); return false;
+    if (!quiet) toast("Ulanish yo'q", "warn");
+    return false;
   }
 
   function onJson(msg) {
     switch (msg.type) {
       case "state":
-        $("conn-banner").classList.add("hidden");
+        $("conn-banner").hidden = true;
+        state.ready = true;
         state.lesson = msg.lesson; state.devices = msg.devices; state.policy = msg.policy;
         state.pending = msg.pending || [];
         state.share = msg.share || { active: false };
         state.serverOffset = msg.server_time - Date.now() / 1000;
         state.me = msg.me || null;
-        $("btn-logout").classList.toggle("hidden", !(state.me && state.me.via === "browser"));
-        $("btn-desktop").classList.toggle("hidden", !isTelegram);
+        $("btn-logout").hidden = !(state.me && state.me.via === "browser");
+        $("btn-desktop").hidden = !isTelegram;
         if (viewing !== null && !deviceById(viewing)) closeViewer(false);
         render();
         if (resendView && viewing !== null) send({ type: "view", device_id: viewing }); // qayta ulanganda big tiklansin
         resendView = false;
         break;
       case "events": events = msg.items.slice(-50); renderFeed(); break;
-      case "event":
+      case "event": {
         events.push(msg.item); if (events.length > 50) events.shift();
-        if ($("feed").classList.contains("hidden") && msg.item.kind !== "lesson") { unseen++; }
-        if (["alert", "offline", "pending"].includes(msg.item.kind)) { haptic("medium"); toast(msg.item.text); }
+        const feedVisible = openSheetId === "feed" || matchMedia("(min-width: 1280px)").matches;
+        if (!feedVisible && msg.item.kind !== "lesson") unseen++;
+        if (msg.item.kind === "alert" || msg.item.kind === "offline") { haptic("medium"); toast(msg.item.text, "warn"); }
+        else if (msg.item.kind === "pending") toast(msg.item.text, "info");
         renderFeed();
         break;
+      }
       case "frames_clear": clearThumbs(); render(); break;
       case "error":
-        if (msg.fatal) { showFatal(msg.reason === "logout" ? "Siz chiqdingiz" : "Ruxsat yo'q"); }
-        else toast(msg.message);
+        if (msg.fatal) showFatal(msg.reason === "logout" ? "logout" : "denied");
+        else toast(msg.message, "error");
         break;
     }
   }
@@ -118,19 +144,31 @@
     const blob = new Blob([new Uint8Array(buf, HEADER)], { type: "image/jpeg" });
     if (kind === KIND_THUMB) {
       const c = cards.get(id);
-      if (c) { setObjectUrl(c.img, thumbUrls, id, blob); c.ph.classList.add("hidden"); }
-      if (viewing === id && !bigUrl) showBig(blob);   // big kelguncha thumb ko'rinib tursin
+      const url = URL.createObjectURL(blob);
+      const old = thumbUrls.get(id);
+      thumbUrls.set(id, url);
+      if (c) { c.img.src = url; c.img.classList.add("has"); c.ph.hidden = true; }
+      if (old) URL.revokeObjectURL(old);            // xotira oqib ketmasin
+      if (viewing === id && !bigUrl) showBig(url, false);  // big kelguncha thumb ko'rinib tursin
     } else if (kind === KIND_BIG && viewing === id) {
-      showBig(blob);
+      showBig(URL.createObjectURL(blob), true);
     }
   }
-  function showBig(blob) {
+  function showBig(url, own) {
     const img = $("viewer-img");
-    const url = URL.createObjectURL(blob);
     img.src = url;
     if (bigUrl) URL.revokeObjectURL(bigUrl);
-    bigUrl = url;
-    $("viewer-placeholder").classList.add("hidden");
+    bigUrl = own ? url : null;
+    $("viewer-ph").hidden = true;
+  }
+  function clearThumbs() {
+    for (const [id, url] of thumbUrls) {
+      URL.revokeObjectURL(url);
+      const c = cards.get(id); if (c) { c.img.removeAttribute("src"); c.img.classList.remove("has"); }
+    }
+    thumbUrls.clear();
+    if (bigUrl) { URL.revokeObjectURL(bigUrl); bigUrl = null; }
+    $("viewer-img").removeAttribute("src");
   }
 
   // ------------------------------------------------------------ render
@@ -140,81 +178,141 @@
     $("stat-online").textContent = online;
     $("stat-offline").textContent = devs.length - online;
     $("stat-locked").textContent = devs.filter((d) => d.locked).length;
-    const badge = $("lesson-badge");
-    badge.textContent = active ? "● Dars ketmoqda" : "Dars yo'q";
-    badge.classList.toggle("live", active);
+    $("m-online").textContent = online; $("m-offline").textContent = devs.length - online;
+    $("m-locked").textContent = devs.filter((d) => d.locked).length;
+    $("lesson-pill").classList.toggle("is-live", active);
+    $("lesson-label").textContent = active ? "Dars ketmoqda" : "Dars boshlanmagan";
     const lb = $("btn-lesson");
-    lb.textContent = active ? "⏹ Dars tugatish" : "▶ Dars boshlash";
-    lb.classList.toggle("primary", !active); lb.classList.toggle("stop", active);
-    $("btn-lock-all").disabled = !active; $("btn-unlock-all").disabled = !active;
-    renderShare();
-    $("empty").classList.toggle("hidden", devs.length > 0 || state.pending.length > 0);
-    renderPending();
-    renderGrid(); renderViewer(); renderTimer(); renderStudents(); renderPolicy();
+    setBtn(lb, active ? "stop" : "play", active ? "Darsni tugatish" : "Dars boshlash");
+    lb.className = "btn " + (active ? "btn-danger" : "btn-primary");
+    $("btn-lock-all").disabled = !active || !devs.length;
+    $("btn-unlock-all").disabled = !active || !devs.length;
+    $("empty").hidden = !(devs.length === 0 && state.pending.length === 0);
+    $("idle").hidden = active || devs.length === 0;
+    $("grid").hidden = !active;
+    renderPending(); renderIdle(); renderGrid(); renderViewer(); renderTimer(); renderShare();
+    if (openSheetId === "settings") { renderPolicy(); renderStudents(); }
+    if (openSheetId === "share-sheet") renderSharePick(false);
+  }
+
+  function skeleton() {
+    const grid = $("grid");
+    $("grid").hidden = false;
+    for (let i = 0; i < 8; i++) {
+      const c = el("div", "card skeleton");
+      c.style.animationDelay = i * 30 + "ms";
+      const foot = el("div", "card-foot");
+      const who = el("div", "card-who");
+      const l1 = el("div", "sk-line"); l1.style.width = 50 + (i * 13) % 40 + "%";
+      who.append(l1);
+      foot.append(who);
+      c.append(el("div", "card-media"), foot);
+      grid.appendChild(c);
+    }
   }
 
   // ------------------------------------------------------------ kutilayotganlar (ustoz tasdig'i)
   function renderPending() {
-    const box = $("pending"), ul = $("pending-list");
-    box.classList.toggle("hidden", state.pending.length === 0);
+    const ul = $("pending-list");
+    $("pending").hidden = state.pending.length === 0;
     $("pending-count").textContent = state.pending.length;
     ul.replaceChildren();
     for (const p of state.pending) {
-      const li = document.createElement("li");
-      const dot = document.createElement("i"); dot.className = "dot " + (p.online ? "on" : "off");
-      const name = document.createElement("span"); name.className = "pending-name"; name.textContent = p.name;
-      const meta = document.createElement("span"); meta.className = "muted small";
-      meta.textContent = (p.platform === "mac" ? "Mac" : p.platform === "sim" ? "sim" : "Windows") + " · " + hm(p.created_at);
-      const ok = document.createElement("button"); ok.className = "btn primary"; ok.textContent = "✅ Qabul";
+      const li = el("li", "pending-item");
+      const who = el("div", "who");
+      who.append(el("b", null, p.name),
+        el("span", "muted small", (p.platform === "mac" ? "Mac" : p.platform === "sim" ? "Simulyator" : "Windows") + " · " + hm(p.created_at) + (p.online ? " · online" : "")));
+      const ok = el("button", "btn btn-primary btn-sm"); setBtn(ok, "check", "Qabul");
       ok.addEventListener("click", () => { haptic("light"); send({ type: "approve", device_id: p.id }); });
-      const no = document.createElement("button"); no.className = "btn"; no.textContent = "❌ Rad";
+      const no = el("button", "icon-btn"); no.append(icon("x")); no.title = "Rad etish"; no.setAttribute("aria-label", `${p.name} — rad etish`);
       no.addEventListener("click", async () => {
         if (await confirmBox(`"${p.name}" so'rovini rad etasizmi?`)) send({ type: "reject", device_id: p.id });
       });
-      const info = document.createElement("div"); info.className = "pending-info"; info.append(dot, name, meta);
-      li.append(info, ok, no); ul.appendChild(li);
+      li.append(el("i", "dot " + (p.online ? "dot-online" : "dot-offline")), who, ok, no);
+      ul.appendChild(li);
     }
   }
 
+  function renderIdle() {
+    const box = $("idle-roster");
+    box.replaceChildren();
+    if (state.lesson.active) return;
+    for (const d of state.devices) {
+      const chip = el("span", "chip-dev");
+      chip.append(el("i", "dot " + (d.online ? "dot-online" : "dot-offline")), document.createTextNode(d.name));
+      box.appendChild(chip);
+    }
+  }
+
+  // ------------------------------------------------------------ kartalar
   function makeCard(d) {
-    const root = document.createElement("div"); root.className = "card";
-    const thumb = document.createElement("div"); thumb.className = "thumb";
-    const img = document.createElement("img"); img.alt = "";
-    const ph = document.createElement("div"); ph.className = "placeholder";
-    const lockIcon = document.createElement("span"); lockIcon.className = "lock-icon hidden"; lockIcon.textContent = "🔒";
-    thumb.append(img, ph, lockIcon);
-    thumb.addEventListener("click", () => openViewer(d.id));
-    const foot = document.createElement("div"); foot.className = "card-foot";
-    const dot = document.createElement("i"); dot.className = "dot";
-    const name = document.createElement("span"); name.className = "card-name";
-    const btn = document.createElement("button"); btn.className = "btn";
-    btn.addEventListener("click", (e) => { e.stopPropagation(); toggleLock(d.id); });
-    const row = document.createElement("div"); row.className = "name-row";
-    row.append(dot, name);
-    foot.append(row, btn);
-    root.append(thumb, foot);
-    return { root, img, ph, name, dot, btn, lockIcon };
+    const root = el("article", "card");
+    const media = el("button", "card-media");
+    media.type = "button";
+    const img = el("img"); img.alt = ""; img.decoding = "async";
+    const ph = el("div", "card-ph");
+    const status = el("div", "card-status");
+    const veil = el("div", "lock-veil"); const vs = el("span"); vs.append(icon("lock")); veil.append(vs);
+    media.append(img, ph, veil, status);
+    media.addEventListener("click", () => openViewer(d.id));
+    const foot = el("div", "card-foot");
+    const who = el("div", "card-who");
+    const name = el("span", "card-name"), sub = el("span", "card-sub");
+    who.append(name, sub);
+    const lock = el("button", "card-lock");
+    lock.type = "button";
+    lock.addEventListener("click", (e) => { e.stopPropagation(); toggleLock(d.id); });
+    foot.append(who, lock);
+    root.append(media, foot);
+    return { root, media, img, ph, status, veil, name, sub, lock, key: "" };
+  }
+
+  function badge(cls, iconName, text) {
+    const b = el("span", "badge " + cls);
+    if (iconName) b.append(icon(iconName));
+    b.append(document.createTextNode(text));
+    return b;
   }
 
   function renderGrid() {
-    const grid = $("grid"), seen = new Set();
-    for (const d of state.devices) {
+    const grid = $("grid");
+    grid.querySelectorAll(".skeleton").forEach((n) => n.remove());
+    const seen = new Set();
+    const active = state.lesson.active;
+    state.devices.forEach((d, i) => {
       let c = cards.get(d.id);
-      if (!c) { c = makeCard(d); cards.set(d.id, c); }
+      if (!c) { c = makeCard(d); c.root.style.animationDelay = Math.min(i, 12) * 25 + "ms"; cards.set(d.id, c); }
       seen.add(d.id);
-      c.root.classList.toggle("locked", d.locked);
-      c.root.classList.toggle("offline", !d.online);
-      c.lockIcon.classList.toggle("hidden", !d.locked);
-      c.name.textContent = d.name; c.name.title = d.name;
-      c.dot.className = "dot " + (d.online ? "on" : "off");
-      c.btn.textContent = d.locked ? "🔓 Och" : "🔒 Blokla";
-      c.btn.className = "btn" + (d.locked ? "" : " danger");
-      c.btn.disabled = !state.lesson.active;
+      const alert = alertOf(d);
       const hasImg = thumbUrls.has(d.id);
-      c.ph.classList.toggle("hidden", hasImg);
-      c.ph.textContent = !state.lesson.active ? "Dars boshlanmagan" : (d.online ? "Kutilmoqda…" : "Offline");
-      grid.appendChild(c.root);  // tartib bo'yicha joylashtirish (mavjud tugun ko'chiriladi)
-    }
+      const key = [d.name, d.online, d.locked, alert && alert.label, active, hasImg].join("|");
+      if (c.key !== key) {
+        c.key = key;
+        c.root.classList.toggle("is-locked", d.locked);
+        c.root.classList.toggle("is-offline", !d.online);
+        c.root.classList.toggle("is-alert", !!alert);
+        c.name.textContent = d.name; c.name.title = d.name;
+        c.sub.textContent = alert ? "Taqiqlangan ilova: " + alert.label
+          : d.locked ? "Bloklangan" + (d.online ? "" : " · offline") : d.online ? "Online" : "Offline";
+        const st = [];
+        if (d.locked) st.push(badge("badge-locked", "lock", "Bloklangan"));
+        if (alert) st.push(badge("badge-alert", "alert", alert.label));
+        if (!d.locked && !alert) st.push(d.online ? badge("badge-online", null, "Online") : badge("", "wifi-off", "Offline"));
+        c.status.replaceChildren(...st);
+        c.veil.hidden = !d.locked;
+        c.media.setAttribute("aria-label", `${d.name} — katta ko'rinish`);
+        c.lock.replaceChildren(icon(d.locked ? "unlock" : "lock"));
+        c.lock.title = d.locked ? "Ochish" : "Bloklash";
+        c.lock.setAttribute("aria-label", `${d.name} — ${d.locked ? "ochish" : "bloklash"}`);
+        c.lock.disabled = !active;
+        c.ph.hidden = hasImg && d.online;
+        c.ph.className = "card-ph" + (d.online && !hasImg ? " is-loading" : "");
+        c.ph.replaceChildren();
+        if (!d.online) { c.ph.append(icon("wifi-off"), el("span", null, "Offline")); }
+        if (!hasImg) { c.img.classList.remove("has"); }
+      }
+      if (grid.children[i] !== c.root) grid.insertBefore(c.root, grid.children[i] || null);  // tartib
+    });
     for (const [id, c] of cards) {
       if (!seen.has(id)) {
         c.root.remove(); cards.delete(id);
@@ -224,118 +322,158 @@
   }
 
   function renderTimer() {
-    const el = $("lesson-timer");
-    if (!state.lesson.active) { el.textContent = ""; return; }
-    const now = Date.now() / 1000 + state.serverOffset;
-    const passed = Math.max(0, Math.floor((now - state.lesson.started_at) / 60));
-    const left = Math.max(0, Math.ceil((state.lesson.ends_at - now) / 60));
-    el.textContent = `⏱ ${hm(state.lesson.started_at)} dan · ${passed} daq. · avto-tugash ${left} daq.dan keyin`;
+    const t = $("lesson-timer");
+    if (!state.lesson.active) { t.textContent = ""; $("lesson-pill").title = ""; return; }
+    const s = Math.max(0, Math.floor(now() - state.lesson.started_at));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    t.textContent = (h ? h + ":" + String(m).padStart(2, "0") : String(m).padStart(2, "0")) + ":" + String(sec).padStart(2, "0");
+    $("lesson-pill").title = `${hm(state.lesson.started_at)} da boshlandi · ${hm(state.lesson.ends_at)} da avtomatik tugaydi`;
   }
-  setInterval(renderTimer, 15000);
+  setInterval(renderTimer, 1000);
+  setInterval(() => { if (state.lesson.active) renderGrid(); }, 15000);  // alert belgilari eskirsin
 
   // ------------------------------------------------------------ katta ko'rinish
   function openViewer(id) {
+    const d = deviceById(id); if (!d) return;
+    const first = viewing === null;
     viewing = id;
     if (bigUrl) { URL.revokeObjectURL(bigUrl); bigUrl = null; }
     $("viewer-img").removeAttribute("src");
-    $("viewer-placeholder").classList.remove("hidden");
-    const c = cards.get(id), url = thumbUrls.get(id);
-    if (c && url) { $("viewer-img").src = url; $("viewer-placeholder").classList.add("hidden"); }
-    $("viewer").classList.remove("hidden");
+    $("viewer-ph").hidden = false;
+    const url = thumbUrls.get(id);
+    if (url) showBig(url, false);
+    $("viewer").hidden = false;
+    if (first) { document.body.style.overflow = "hidden"; $("viewer-close").focus(); }
     if (state.lesson.active) send({ type: "view", device_id: id });
     renderViewer();
-    if (tg && tg.BackButton) tg.BackButton.show();
+    if (isTelegram && tg.BackButton) tg.BackButton.show();
   }
   function closeViewer(notify = true) {
     if (viewing === null) return;
+    const id = viewing;
     viewing = null;
-    $("viewer").classList.add("hidden");
+    $("viewer").hidden = true;
+    document.body.style.overflow = "";
     $("viewer-img").removeAttribute("src");
     if (bigUrl) { URL.revokeObjectURL(bigUrl); bigUrl = null; }
-    if (notify) send({ type: "view", device_id: null });
-    if (tg && tg.BackButton) tg.BackButton.hide();
+    if (notify) send({ type: "view", device_id: null }, true);
+    if (isTelegram && tg.BackButton && !openSheetId) tg.BackButton.hide();
+    const c = cards.get(id); if (c) c.media.focus({ preventScroll: true });
+  }
+  function stepViewer(dir) {
+    if (viewing === null || !state.devices.length) return;
+    const i = state.devices.findIndex((d) => d.id === viewing);
+    const next = state.devices[(i + dir + state.devices.length) % state.devices.length];
+    if (next && next.id !== viewing) openViewer(next.id);
   }
   function renderViewer() {
     if (viewing === null) return;
     const d = deviceById(viewing);
     if (!d) return;
+    const i = state.devices.indexOf(d);
     $("viewer-name").textContent = d.name;
-    $("viewer-dot").className = "dot " + (d.online ? "on" : "off");
-    $("viewer-lock").classList.toggle("hidden", !d.locked);
-    const b = $("viewer-lock-btn");
-    b.textContent = d.locked ? "🔓 Ochish" : "🔒 Bloklash";
-    b.className = "btn " + (d.locked ? "primary" : "danger");
-    b.disabled = !state.lesson.active;
-    const ph = $("viewer-placeholder");
-    if (!state.lesson.active) { ph.textContent = "Dars boshlanmagan"; ph.classList.remove("hidden"); }
-    else if (!d.online) { ph.textContent = "Offline"; }
-    else { ph.textContent = "Kutilmoqda…"; }
+    $("viewer-dot").className = "dot " + (d.online ? "dot-online" : "dot-offline");
+    $("viewer-pos").textContent = `${i + 1} / ${state.devices.length}`;
+    const alert = alertOf(d);
+    const b = $("viewer-badge");
+    b.className = "badge " + (d.locked ? "badge-locked" : alert ? "badge-alert" : d.online ? "badge-online" : "");
+    b.textContent = d.locked ? "Bloklangan" : alert ? alert.label : d.online ? "Online" : "Offline";
+    const lb = $("viewer-lock-btn");
+    setBtn(lb, d.locked ? "unlock" : "lock", d.locked ? "Ochish" : "Bloklash");
+    lb.className = "btn " + (d.locked ? "btn-primary" : "btn-danger");
+    lb.disabled = !state.lesson.active;
+    $("viewer-prev").disabled = $("viewer-next").disabled = state.devices.length < 2;
+    $("viewer-ph-text").textContent = !state.lesson.active ? "Dars boshlanmagan" : !d.online ? "Offline" : "Ekran kutilmoqda…";
+    $("viewer-ph").querySelector(".spinner").hidden = !state.lesson.active || !d.online;
   }
 
   // ------------------------------------------------------------ amallar
   function toggleLock(id) {
     const d = deviceById(id); if (!d) return;
-    if (!state.lesson.active) { toast("Avval darsni boshlang"); return; }
+    if (!state.lesson.active) { toast("Avval darsni boshlang", "warn"); return; }
     haptic(d.locked ? "light" : "heavy");
     send({ type: d.locked ? "unlock" : "lock", device_id: id });
   }
-
-  $("btn-lesson").addEventListener("click", async () => {
+  async function lessonToggle() {
     if (state.lesson.active) {
       if (await confirmBox("Darsni tugatasizmi? Kuzatuv o'chadi va hamma notebook ochiladi.")) send({ type: "lesson_stop" });
     } else {
       send({ type: "lesson_start" }); haptic("medium");
     }
-  });
+  }
+  $("btn-lesson").addEventListener("click", lessonToggle);
+  $("btn-lesson-empty").addEventListener("click", lessonToggle);
   $("btn-lock-all").addEventListener("click", async () => {
     if (await confirmBox("Hamma notebookni bloklaysizmi?")) { send({ type: "lock_all" }); haptic("heavy"); }
   });
   $("btn-unlock-all").addEventListener("click", () => send({ type: "unlock_all" }));
   $("viewer-close").addEventListener("click", () => closeViewer());
+  $("viewer-prev").addEventListener("click", () => stepViewer(-1));
+  $("viewer-next").addEventListener("click", () => stepViewer(1));
   $("viewer").addEventListener("click", (e) => { if (e.target.id === "viewer") closeViewer(); });
   $("viewer-lock-btn").addEventListener("click", () => viewing !== null && toggleLock(viewing));
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeViewer(); closeSheets(); } });
-  if (tg && tg.BackButton) tg.BackButton.onClick(() => { closeViewer(); closeSheets(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { if (viewing !== null) closeViewer(); else closeSheets(); }
+    else if (viewing !== null && e.key === "ArrowLeft") { e.preventDefault(); stepViewer(-1); }
+    else if (viewing !== null && e.key === "ArrowRight") { e.preventDefault(); stepViewer(1); }
+  });
+  if (isTelegram && tg.BackButton) tg.BackButton.onClick(() => { if (viewing !== null) closeViewer(); else closeSheets(); });
 
   // ------------------------------------------------------------ lenta
+  const FEED_ICON = { alert: "alert", offline: "wifi-off", online: "wifi", lesson: "clock", pending: "inbox",
+    enroll: "check", revoke: "trash", share: "cast" };
   function renderFeed() {
     const ul = $("feed-list"); ul.replaceChildren();
     for (const ev of events.slice().reverse()) {
-      const li = document.createElement("li"); li.className = ev.kind;
-      const t = document.createElement("time"); t.textContent = hm(ev.ts);
-      li.append(t, document.createTextNode(ev.text));
+      const li = el("li", "feed-item k-" + ev.kind);
+      const ic = el("span", "feed-ic"); ic.append(icon(FEED_ICON[ev.kind] || "bell"));
+      const body = el("div");
+      body.append(el("div", "feed-text", ev.text), el("time", "feed-time", hm(ev.ts)));
+      li.append(ic, body);
       ul.appendChild(li);
     }
-    if (!events.length) { const li = document.createElement("li"); li.className = "muted"; li.textContent = "Hozircha voqea yo'q"; ul.appendChild(li); }
+    if (!events.length) ul.appendChild(el("li", "feed-empty", "Hozircha voqea yo'q"));
     const cnt = $("feed-count"); cnt.textContent = unseen > 9 ? "9+" : String(unseen);
-    cnt.classList.toggle("hidden", unseen === 0);
+    cnt.hidden = unseen === 0;
   }
+
+  // ------------------------------------------------------------ varaqlar (sheet)
   function openSheet(id) {
-    closeSheets(); $(id).classList.remove("hidden");
-    if (id === "feed") { unseen = 0; renderFeed(); }
+    closeSheets(true);
+    openSheetId = id;
+    const node = $(id);
+    if (id === "feed") { node.classList.add("as-sheet"); unseen = 0; renderFeed(); }
+    node.hidden = false;
+    $("backdrop").hidden = false;
     if (id === "settings") { draftPolicy = null; renderPolicy(); renderStudents(true); }
     if (id === "invite") loadInvite();
-    if (tg && tg.BackButton) tg.BackButton.show();
+    const focusable = node.querySelector(".panel-head .icon-btn");
+    if (focusable) focusable.focus({ preventScroll: true });
+    if (isTelegram && tg.BackButton) tg.BackButton.show();
   }
-  function closeSheets() {
-    $("feed").classList.add("hidden"); $("settings").classList.add("hidden"); $("invite").classList.add("hidden");
-    $("share-sheet").classList.add("hidden");
-    if (tg && tg.BackButton && viewing === null) tg.BackButton.hide();
+  function closeSheets(silent) {
+    for (const id of ["invite", "settings", "share-sheet"]) $(id).hidden = true;
+    $("feed").classList.remove("as-sheet");
+    $("backdrop").hidden = true;
+    openSheetId = null;
+    if (!silent && isTelegram && tg.BackButton && viewing === null) tg.BackButton.hide();
   }
+  $("backdrop").addEventListener("click", () => closeSheets());
   $("btn-feed").addEventListener("click", () => openSheet("feed"));
   $("btn-settings").addEventListener("click", () => openSheet("settings"));
   $("btn-invite").addEventListener("click", () => openSheet("invite"));
   $("btn-invite-empty").addEventListener("click", () => openSheet("invite"));
-  document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeSheets));
+  document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => closeSheets()));
   document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
-    document.querySelectorAll(".tab-body").forEach((b) => b.classList.toggle("hidden", b.id !== t.dataset.tab));
+    document.querySelectorAll(".tab").forEach((x) => x.setAttribute("aria-selected", String(x === t)));
+    document.querySelectorAll("[role=tabpanel]").forEach((b) => { b.hidden = b.id !== t.dataset.tab; });
   }));
 
   // ------------------------------------------------------------ REST
   async function api(method, path, body) {
     const r = await fetch(path, {
-      method, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData },
+      method, credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!r.ok) {
@@ -348,18 +486,17 @@
 
   // ------------------------------------------------------------ sozlamalar: ilovalar
   function renderPolicy() {
-    if ($("settings").classList.contains("hidden")) return;
     if (!draftPolicy) draftPolicy = JSON.parse(JSON.stringify(state.policy));
     document.querySelectorAll("input[name=pmode]").forEach((r) => { r.checked = r.value === draftPolicy.mode; });
     for (const key of ["blocklist", "whitelist"]) {
       const box = $(key); box.replaceChildren();
       for (const item of draftPolicy[key]) {
-        const chip = document.createElement("span"); chip.className = "chip"; chip.textContent = item;
-        const x = document.createElement("button"); x.textContent = "×"; x.title = "O'chirish";
+        const chip = el("span", "chip", item);
+        const x = el("button"); x.type = "button"; x.append(icon("x")); x.setAttribute("aria-label", `«${item}» ni o'chirish`);
         x.addEventListener("click", () => { draftPolicy[key] = draftPolicy[key].filter((v) => v !== item); renderPolicy(); });
         chip.appendChild(x); box.appendChild(chip);
       }
-      if (!draftPolicy[key].length) { const s = document.createElement("span"); s.className = "muted small"; s.textContent = "Bo'sh"; box.appendChild(s); }
+      if (!draftPolicy[key].length) box.appendChild(el("span", "muted small", "Ro'yxat bo'sh"));
     }
   }
   document.querySelectorAll("input[name=pmode]").forEach((r) => r.addEventListener("change", () => {
@@ -370,39 +507,39 @@
     const input = f.querySelector("input"), key = f.dataset.list;
     const v = input.value.trim().toLowerCase();
     if (v && draftPolicy && !draftPolicy[key].includes(v)) draftPolicy[key].push(v);
-    input.value = ""; renderPolicy();
+    input.value = ""; renderPolicy(); input.focus();
   }));
   $("btn-save-policy").addEventListener("click", async () => {
     try {
       if (draftPolicy.mode === "whitelist" && !draftPolicy.whitelist.length &&
           !(await confirmBox("Whitelist bo'sh — tizim ilovalaridan boshqa hamma narsa haqida xabar keladi. Davom etasizmi?"))) return;
       await api("PUT", "/api/policy", draftPolicy);
-      draftPolicy = null; $("policy-status").textContent = "Saqlandi ✓"; toast("Sozlamalar saqlandi");
-    } catch (e) { toast(e.message); }
+      draftPolicy = null; toast("Sozlamalar saqlandi", "ok");
+    } catch (e) { toast(e.message, "error"); }
   });
 
   // ------------------------------------------------------------ sozlamalar: o'quvchilar
   function renderStudents(force = false) {
     const ul = $("student-list");
-    if ($("settings").classList.contains("hidden")) return;
     if (!force && ul.contains(document.activeElement)) return; // tahrir paytida qayta chizmaymiz
     ul.replaceChildren();
-    if (!state.devices.length) { const li = document.createElement("li"); li.className = "muted"; li.textContent = "Qurilma yo'q"; ul.appendChild(li); }
+    if (!state.devices.length) ul.appendChild(el("li", "muted", "Qurilma yo'q"));
     for (const d of state.devices) {
-      const li = document.createElement("li");
-      const dot = document.createElement("i"); dot.className = "dot " + (d.online ? "on" : "off");
-      const input = document.createElement("input"); input.value = d.name; input.maxLength = 64;
-      const save = document.createElement("button"); save.className = "btn"; save.textContent = "Saqlash";
+      const li = el("li");
+      const input = el("input", "input"); input.value = d.name; input.maxLength = 64; input.setAttribute("aria-label", "Ism");
+      const save = el("button", "icon-btn"); save.append(icon("check")); save.title = "Saqlash"; save.setAttribute("aria-label", `${d.name} — ismni saqlash`);
       save.addEventListener("click", async () => {
         const name = input.value.trim(); if (!name || name === d.name) return;
-        try { await api("PATCH", "/api/devices/" + d.id, { name }); toast("Ism o'zgartirildi"); } catch (e) { toast(e.message); }
+        try { await api("PATCH", "/api/devices/" + d.id, { name }); toast("Ism o'zgartirildi", "ok"); } catch (e) { toast(e.message, "error"); }
       });
-      const del = document.createElement("button"); del.className = "btn danger"; del.textContent = "O'chirish";
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });
+      const del = el("button", "icon-btn"); del.append(icon("trash")); del.title = "O'chirish"; del.setAttribute("aria-label", `${d.name} — qurilmani o'chirish`);
       del.addEventListener("click", async () => {
         if (!(await confirmBox(`"${d.name}" qurilmasini o'chirasizmi? Agent qayta ro'yxatdan o'tishi kerak bo'ladi.`))) return;
-        try { await api("DELETE", "/api/devices/" + d.id); toast("Qurilma o'chirildi"); } catch (e) { toast(e.message); }
+        try { await api("DELETE", "/api/devices/" + d.id); toast("Qurilma o'chirildi", "ok"); } catch (e) { toast(e.message, "error"); }
       });
-      li.append(dot, input, save, del); ul.appendChild(li);
+      li.append(el("i", "dot " + (d.online ? "dot-online" : "dot-offline")), input, save, del);
+      ul.appendChild(li);
     }
   }
 
@@ -416,111 +553,130 @@
       const a = $("invite-url"); a.href = invite.url; a.textContent = invite.url;
       $("invite-text").value = invite.text;
       $("invite-status").textContent = invite.ready ? `Dastur versiyasi: ${invite.version}`
-        : (!invite.configured ? "⚠️ Serverda GITHUB_TOKEN yo'q — havola hozircha fayl bermaydi."
-          : "⚠️ Dastur fayli hali tayyor emas" + (invite.error ? ` (${invite.error})` : ""));
+        : (!invite.configured ? "Serverda GITHUB_TOKEN yo'q — havola hozircha fayl bermaydi."
+          : "Dastur fayli hali tayyor emas" + (invite.error ? ` (${invite.error})` : ""));
     } catch (e) { $("invite-status").textContent = e.message; }
   }
   $("invite-copy").addEventListener("click", async () => {
     const text = $("invite-text").value; if (!text) return;
     try { await navigator.clipboard.writeText(text); }
     catch (_) { $("invite-text").select(); document.execCommand("copy"); }
-    toast("Nusxalandi — guruhga yuboring");
+    toast("Nusxalandi — guruhga yuboring", "ok");
   });
   $("invite-share").addEventListener("click", () => {
     if (!invite) return;
     const link = "https://t.me/share/url?url=" + encodeURIComponent(invite.url) + "&text=" + encodeURIComponent(invite.text);
-    if (tg && tg.openTelegramLink) tg.openTelegramLink(link); else window.open(link, "_blank");
+    if (isTelegram && tg.openTelegramLink) tg.openTelegramLink(link); else window.open(link, "_blank", "noopener");
   });
 
   // ------------------------------------------------------------ ekranni ulashish
   const screenShare = window.ScreenShare ? new window.ScreenShare({
     getSocket: () => ws,
-    onStop: (reason) => { send({ type: "share_stop" }); if (reason === "ended") toast("Ulashish to'xtatildi"); renderShare(); },
+    onStop: (reason) => { send({ type: "share_stop" }, true); if (reason === "ended") toast("Ulashish to'xtatildi", "info"); renderShare(); },
     onStats: () => renderShare(),
   }) : null;
-  const canShare = !isTelegram && window.ScreenShare && window.ScreenShare.supported();
+  const canShare = !isTelegram && !!window.ScreenShare && window.ScreenShare.supported();
 
   function renderShare() {
     const sh = state.share || { active: false };
-    $("btn-share").disabled = !state.lesson.active || (sh.active && !sh.mine);
-    $("btn-share").classList.toggle("hidden", sh.active && sh.mine);
-    const bar = $("share-bar");
-    bar.classList.toggle("hidden", !sh.active);
+    const btn = $("btn-share");
+    btn.hidden = sh.active && sh.mine;
+    btn.disabled = !state.lesson.active || (sh.active && !sh.mine);
+    btn.title = !state.lesson.active ? "Avval darsni boshlang" : "";
+    $("share-bar").hidden = !sh.active;
     if (!sh.active) {
       if (screenShare && screenShare.active) screenShare.stop("server");  // server to'xtatdi (bot, dars tugadi)
       return;
     }
-    const kb = screenShare && screenShare.active ? ` · ${screenShare.stats.kbps} KB/s` : "";
-    $("share-text").textContent = sh.mine
-      ? `📺 Ekraningiz ulashilmoqda · ${sh.viewers}/${sh.online} notebook ko'rmoqda${kb}`
-      : `📺 ${sh.owner} ekranini ulashmoqda`;
+    if (sh.mine) {
+      const live = screenShare && screenShare.active ? screenShare.stats : null;
+      const who = sh.targets === "all" ? "hammaga" : `${sh.targets.length} ta o'quvchiga`;
+      $("share-title").textContent = "Ekraningiz ulashilmoqda — " + who;
+      $("share-meta").textContent = `${sh.viewers}/${sh.online} notebook ko'rmoqda` +
+        (live && live.frames ? ` · ~${live.kbps} KB/s × ${Math.max(1, sh.viewers)} = ${(live.kbps * Math.max(1, sh.viewers) / 1024).toFixed(1)} MB/s` : "");
+    } else {
+      $("share-title").textContent = `${sh.owner} ekranini ulashmoqda`;
+      $("share-meta").textContent = `${sh.viewers}/${sh.online} notebook ko'rmoqda`;
+    }
     $("share-thumbs").checked = !!sh.thumbs;
-    $("share-thumbs").disabled = !sh.mine;
-    $("share-stop").classList.toggle("hidden", !sh.mine);
+    $("share-thumbs-wrap").hidden = !sh.mine;
+    $("share-stop").hidden = !sh.mine;
   }
-  function renderSharePick() {
-    const ul = $("share-pick"); ul.replaceChildren();
+  function renderSharePick(reset) {
+    const ul = $("share-pick");
+    const checked = reset ? new Set() : new Set([...ul.querySelectorAll("input:checked")].map((c) => Number(c.value)));
+    ul.replaceChildren();
     for (const d of state.devices) {
-      const li = document.createElement("li");
-      const lab = document.createElement("label"); lab.className = "radio";
-      const cb = document.createElement("input"); cb.type = "checkbox"; cb.value = d.id;
-      lab.append(cb, document.createTextNode(" " + d.name + (d.online ? "" : " (offline)")));
+      const li = el("li");
+      const lab = el("label");
+      const cb = el("input"); cb.type = "checkbox"; cb.value = d.id; cb.checked = checked.has(d.id);
+      lab.append(cb, el("i", "dot " + (d.online ? "dot-online" : "dot-offline")), el("span", "grow", d.name));
+      if (!d.online) lab.append(el("span", "muted small", "offline"));
       li.appendChild(lab); ul.appendChild(li);
     }
   }
   $("btn-share").addEventListener("click", () => {
     openSheet("share-sheet");
-    $("share-tg").classList.toggle("hidden", canShare);
-    $("share-form").classList.toggle("hidden", !canShare);
+    $("share-tg").hidden = canShare;
+    $("share-form").hidden = !canShare;
     if (!canShare && !isTelegram) {
-      $("share-tg").querySelector("p").textContent = "Bu brauzer ekran ulashishni qo'llamaydi. Kompyuterda Chrome yoki Edge'da oching.";
-      $("share-open-desktop").classList.add("hidden");
+      $("share-tg-text").textContent = "Bu brauzer ekran ulashishni qo'llamaydi. Panelni kompyuterda Chrome yoki Edge'da oching.";
+      $("share-open-desktop").hidden = true;
     }
-    renderSharePick();
+    renderSharePick(true);
   });
   document.querySelectorAll("input[name=share-to]").forEach((r) => r.addEventListener("change", () => {
-    $("share-pick").classList.toggle("hidden", document.querySelector("input[name=share-to]:checked").value !== "some");
+    $("share-pick").hidden = document.querySelector("input[name=share-to]:checked").value !== "some";
   }));
-  $("share-open-desktop").addEventListener("click", () => $("btn-desktop").click());
+  $("share-open-desktop").addEventListener("click", () => openDesktop());
   $("share-start").addEventListener("click", async () => {
     const to = document.querySelector("input[name=share-to]:checked").value;
     const ids = [...$("share-pick").querySelectorAll("input:checked")].map((c) => Number(c.value));
-    if (to === "some" && !ids.length) { toast("O'quvchilarni tanlang"); return; }
+    if (to === "some" && !ids.length) { toast("O'quvchilarni tanlang", "warn"); return; }
     const preset = document.querySelector("input[name=share-preset]:checked").value;
     try {
       await screenShare.start(preset);
     } catch (e) {
       console.warn("getDisplayMedia", e && e.name, e && e.message);
-      toast(e && e.name === "NotAllowedError" ? "Ulashishga ruxsat berilmadi" : "Ekranni olib bo'lmadi");
+      toast(e && e.name === "NotAllowedError" ? "Ulashishga ruxsat berilmadi" : "Ekranni olib bo'lmadi", "error");
       return;
     }
     send({ type: "share_start", targets: to === "all" ? "all" : ids, thumbs: $("share-thumbs-start").checked });
     closeSheets();
   });
-  $("share-stop").addEventListener("click", () => { if (screenShare) screenShare.stop("user"); else send({ type: "share_stop" }); });
+  $("share-stop").addEventListener("click", () => { if (screenShare && screenShare.active) screenShare.stop("user"); else send({ type: "share_stop" }); });
   $("share-thumbs").addEventListener("change", (e) => send({ type: "share_thumbs", on: e.target.checked }));
 
   // ------------------------------------------------------------ brauzer sessiyasi
-  function showFatal(title) {
+  function showFatal(kind) {
     fatal = true;
-    $("fatal-title").textContent = title;
-    $("fatal").classList.remove("hidden");
+    if (kind === "logout") {
+      $("fatal-title").textContent = "Siz chiqdingiz";
+      $("fatal-text").textContent = "Qayta kirish uchun Telegram botda /panel yuboring va «Kompyuterda ochish» ni bosing.";
+    }
+    $("fatal").hidden = false;
     try { ws && ws.close(); } catch (_) {}
   }
   $("btn-logout").addEventListener("click", async () => {
     if (!(await confirmBox("Bu brauzerdan chiqasizmi?"))) return;
-    try { await fetch("/auth/logout", { method: "POST" }); } catch (_) {}
-    showFatal("Siz chiqdingiz");
+    try { await fetch("/auth/logout", { method: "POST", credentials: "same-origin" }); } catch (_) {}
+    showFatal("logout");
   });
-  $("btn-desktop").addEventListener("click", async () => {
+  async function openDesktop() {
     try {
       const r = await api("POST", "/api/browser-link");
-      if (tg && tg.openLink) tg.openLink(r.url); else window.open(r.url, "_blank");
-    } catch (e) { toast(e.message); }
-  });
+      if (isTelegram && tg.openLink) tg.openLink(r.url); else window.open(r.url, "_blank", "noopener");
+    } catch (e) { toast(e.message, "error"); }
+  }
+  $("btn-desktop").addEventListener("click", openDesktop);
 
   // ------------------------------------------------------------ start
-  window.addEventListener("beforeunload", () => { if (viewing !== null) send({ type: "view", device_id: null }); });
+  function measureTopbar() {
+    document.documentElement.style.setProperty("--topbar-h", document.querySelector(".topbar").offsetHeight + "px");
+  }
+  new ResizeObserver(measureTopbar).observe(document.querySelector(".topbar"));
+  window.addEventListener("beforeunload", () => { if (viewing !== null) send({ type: "view", device_id: null }, true); });
+  skeleton();
   renderFeed();
   connect();
 })();

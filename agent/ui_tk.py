@@ -14,10 +14,16 @@ from typing import Callable
 
 log = logging.getLogger("agent.ui")
 
+from PIL import Image, ImageChops, ImageDraw, ImageTk
+
+from . import ui_theme as th
+
 INDICATOR_TEXT = "Dars nazorati yoqilgan"
 LOCK_TITLE = "Notebook bloklandi"
-LOCK_SUBTITLE = "Ustoz ruxsat bergunicha kuting."
-LOCK_BG = "#101216"
+LOCK_SUBTITLE = "Ustoz ruxsat bergunicha biroz kuting."
+LOCK_NOTE = "Bu vaqtinchalik — ishingiz saqlanib qoladi."
+LOCK_BG = th.LOCK["bg"]
+INDICATOR_KEY = "#010203"  # Windows: shu rang shaffof (yumaloq burchaklar uchun)
 
 
 class _NoBlocker:
@@ -149,38 +155,73 @@ class TkUI:
 
     # ---------------------------------------------------------------- belgi
     def _show_indicator(self) -> None:
+        """Pastki o'ng burchakda kichik, doim tepadagi, yopib bo'lmaydigan "Dars nazorati yoqilgan" belgisi."""
         if self.indicator is not None:
             return
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)          # sarlavha va yopish tugmasi yo'q
         win.attributes("-topmost", True)
+        win.configure(bg=INDICATOR_KEY)
         try:
-            win.attributes("-alpha", 0.92)
+            win.attributes("-transparentcolor", INDICATOR_KEY)
         except tk.TclError:
-            pass
-        win.configure(bg="#1f1f1f")
-        frame = tk.Frame(win, bg="#1f1f1f", padx=10, pady=6)
-        frame.pack()
-        dot = tk.Canvas(frame, width=14, height=14, bg="#1f1f1f", highlightthickness=0)
-        dot.create_oval(1, 1, 13, 13, fill="#e53935", outline="#e53935")
-        dot.pack(side="left", padx=(0, 8))
-        self._indicator_label = tk.Label(frame, text=INDICATOR_TEXT, fg="white", bg="#1f1f1f",
-                                         font=("Segoe UI", 10, "bold"))
-        self._indicator_label.pack(side="left")
-        win.update_idletasks()
-        left, top, right, bottom = work_area(self.root)
-        w, h = win.winfo_reqwidth(), win.winfo_reqheight()
-        win.geometry(f"+{right - w - 12}+{bottom - h - 12}")
+            win.configure(bg="#14171E")
         win.protocol("WM_DELETE_WINDOW", lambda: None)  # yopib bo'lmaydi
         self.indicator = win
-        self._refresh_indicator()
+        self._indicator_canvas = tk.Canvas(win, bg=INDICATOR_KEY, highlightthickness=0, bd=0)
+        self._indicator_canvas.pack()
+        self._indicator_pulse = 0
+        self._draw_indicator()
+        self.root.after(900, self._pulse_indicator)
+
+    def _draw_indicator(self) -> None:
+        win, c = self.indicator, self._indicator_canvas
+        if win is None:
+            return
+        s = th.ui_scale(self.root)
+        fam, _ = th.font_family(self.root)
+        font, font2 = (fam, 10, "bold"), (fam, 10)
+        extra = "" if self.connected else "  ·  aloqa yo'q"
+        c.delete("all")
+        t1 = c.create_text(0, 0, text=INDICATOR_TEXT, font=font, anchor="nw")
+        t2 = c.create_text(0, 0, text=extra, font=font2, anchor="nw")
+        w1 = c.bbox(t1)[2] - c.bbox(t1)[0]
+        w2 = (c.bbox(t2)[2] - c.bbox(t2)[0]) if extra else 0
+        c.delete("all")
+        h, pad, dot = round(34 * s), round(14 * s), round(10 * s)
+        w = pad + dot + round(9 * s) + w1 + w2 + pad
+        self._ind_imgs = {
+            "bg": ImageTk.PhotoImage(th.rounded(w, h, h // 2, "#14171E", INDICATOR_KEY, "#2C3242", 1)),
+            "on": ImageTk.PhotoImage(_dot_image(dot, "#F04438", "#14171E", glow=True)),
+            "off": ImageTk.PhotoImage(_dot_image(dot, "#B9323A", "#14171E", glow=False)),
+        }
+        c.configure(width=w, height=h)
+        c.create_image(0, 0, anchor="nw", image=self._ind_imgs["bg"])
+        self._ind_dot = c.create_image(pad, h // 2, anchor="w", image=self._ind_imgs["on"])
+        x = pad + dot + round(9 * s)
+        c.create_text(x, h // 2, anchor="w", text=INDICATOR_TEXT, font=font, fill="#ECEEF2")
+        if extra:
+            c.create_text(x + w1, h // 2, anchor="w", text=extra, font=font2, fill="#FDB022")
+        win.update_idletasks()
+        left, top, right, bottom = work_area(self.root)
+        margin = round(14 * s)
+        win.geometry(f"{w}x{h}+{right - w - margin}+{bottom - h - margin}")
+
+    def _pulse_indicator(self) -> None:
+        if self.indicator is None:
+            return
+        try:
+            self._indicator_pulse ^= 1
+            self._indicator_canvas.itemconfigure(self._ind_dot, image=self._ind_imgs["on" if self._indicator_pulse == 0 else "off"])
+        except (tk.TclError, AttributeError):
+            pass
+        self.root.after(900, self._pulse_indicator)
 
     def _refresh_indicator(self) -> None:
         if self.indicator is None:
             return
-        text = INDICATOR_TEXT if self.connected else INDICATOR_TEXT + " (aloqa yo'q)"
         try:
-            self._indicator_label.configure(text=text)
+            self._draw_indicator()
         except tk.TclError:
             pass
 
@@ -224,6 +265,7 @@ class TkUI:
         return self._blocker
 
     def _show_lock(self) -> None:
+        """Tinch, qo'rqitmaydigan bloklash ekrani (har monitorda): yumshoq nur, qulf belgisi, qisqa matn."""
         self._hide_lock()
         monitors = []
         try:
@@ -233,28 +275,41 @@ class TkUI:
         if not monitors:
             monitors = [{"left": 0, "top": 0, "width": self.root.winfo_screenwidth(),
                          "height": self.root.winfo_screenheight()}]
+        s = th.ui_scale(self.root)
+        fam, disp = th.font_family(self.root)
+        L = th.LOCK
+        self._lock_imgs = []
         for i, m in enumerate(monitors):
+            w, h = int(m["width"]), int(m["height"])
             win = tk.Toplevel(self.root)
             win.overrideredirect(True)
             win.configure(bg=LOCK_BG, cursor="arrow")
-            win.geometry(f"{m['width']}x{m['height']}+{m['left']}+{m['top']}")
+            win.geometry(f"{w}x{h}+{m['left']}+{m['top']}")
             win.attributes("-topmost", True)
             win.protocol("WM_DELETE_WINDOW", lambda: None)
-            box = tk.Frame(win, bg=LOCK_BG)
-            box.place(relx=0.5, rely=0.5, anchor="center")
-            icon = tk.Canvas(box, width=96, height=110, bg=LOCK_BG, highlightthickness=0)
-            icon.create_arc(22, 6, 74, 70, start=0, extent=180, style="arc", outline="#e53935", width=10)
-            icon.create_line(22, 38, 22, 52, fill="#e53935", width=10)
-            icon.create_line(74, 38, 74, 52, fill="#e53935", width=10)
-            icon.create_rectangle(8, 50, 88, 108, fill="#e53935", outline="#e53935")
-            icon.create_oval(41, 66, 55, 80, fill=LOCK_BG, outline=LOCK_BG)
-            icon.pack(pady=(0, 18))
-            tk.Label(box, text=LOCK_TITLE, fg="white", bg=LOCK_BG, font=("Segoe UI", 34, "bold")).pack()
-            tk.Label(box, text=LOCK_SUBTITLE, fg="#c9ced6", bg=LOCK_BG, font=("Segoe UI", 18)).pack(pady=(8, 0))
-            if self.name and i == 0:
-                tk.Label(box, text=self.name, fg="#7d8590", bg=LOCK_BG, font=("Segoe UI", 13)).pack(pady=(24, 0))
-            for w in (win, box):
-                w.bind("<Button>", lambda e: "break")
+            c = tk.Canvas(win, width=w, height=h, bg=LOCK_BG, highlightthickness=0, bd=0)
+            c.pack(fill="both", expand=True)
+            cx, cy = w // 2, int(h * 0.44)
+            bg = ImageTk.PhotoImage(_lock_background(w, h, cx, cy, s))
+            self._lock_imgs.append(bg)
+            c.create_image(0, 0, anchor="nw", image=bg)
+            c.create_text(cx, cy + round(96 * s), text=LOCK_TITLE, fill=L["title"], font=(disp, 30, "bold"))
+            c.create_text(cx, cy + round(146 * s), text=LOCK_SUBTITLE, fill=L["text"], font=(fam, 15))
+            c.create_text(cx, cy + round(176 * s), text=LOCK_NOTE, fill=L["muted"], font=(fam, 12))
+            if i == 0:
+                label = (self.name + "  ·  " if self.name else "") + "Sinf nazorat"
+                ph = round(34 * s)
+                t = c.create_text(0, 0, text=label, font=(fam, 10))
+                tw = c.bbox(t)[2] - c.bbox(t)[0]
+                c.delete(t)
+                pw = tw + round(32 * s)
+                pill = ImageTk.PhotoImage(th.rounded(pw, ph, ph // 2, L["pill"], LOCK_BG, "#222B47", 1))
+                self._lock_imgs.append(pill)
+                py = h - round(56 * s)
+                c.create_image(cx, py, image=pill)
+                c.create_text(cx, py, text=label, fill=L["text"], font=(fam, 10))
+            for widget in (win, c):
+                widget.bind("<Button>", lambda e: "break")
             self.lock_windows.append(win)
 
     def _enforce(self) -> None:
@@ -303,3 +358,52 @@ class TkUI:
         from .ui_enroll import EnrollWindow
         self.enroll_window = EnrollWindow(self, server, ask_server, submit, on_success,
                                           on_close=self.root.quit, message=message)  # yopilsa dastur chiqadi
+
+
+def _dot_image(size: int, color: str, bg: str, glow: bool) -> Image.Image:
+    """"Jonli" qizil nuqta (yonib-o'chadi): glow=True — atrofida yumshoq halqa."""
+    k = th.SS
+    img = Image.new("RGB", (size * k, size * k), th._rgb(bg))
+    d = ImageDraw.Draw(img)
+    if glow:
+        d.ellipse([0, 0, size * k - 1, size * k - 1], fill=tuple((a + b) // 2 for a, b in zip(th._rgb(color), th._rgb(bg))))
+    inset = size * k * 0.18
+    d.ellipse([inset, inset, size * k - inset, size * k - inset], fill=th._rgb(color))
+    return img.resize((size, size), Image.LANCZOS)
+
+
+def _lock_background(w: int, h: int, cx: int, cy: int, s: float) -> Image.Image:
+    """Markazda yumshoq ko'k nur + halqali qulf belgisi. Burchaklar toza fon rangida (test shuni tekshiradi)."""
+    L = th.LOCK
+    small_w, small_h = max(64, w // 8), max(36, h // 8)
+    bg, glow = th._rgb(L["bg"]), th._rgb(L["glow"])
+    img = Image.new("RGB", (small_w, small_h), bg)
+    px = img.load()
+    r = 0.42 * h / 8
+    scx, scy = cx / 8, cy / 8
+    for y in range(small_h):
+        for x in range(small_w):
+            dd = ((x - scx) ** 2 + (y - scy) ** 2) ** 0.5 / r
+            if dd < 1:
+                t = (1 - dd) ** 2
+                px[x, y] = tuple(round(b + (g - b) * t) for b, g in zip(bg, glow))
+    img = img.resize((w, h), Image.BICUBIC)
+    # dithering: 8 bitli yumshoq gradientdagi halqalar (banding) ko'rinmasin; burchaklar (nursiz) toza qoladi
+    noise = Image.effect_noise((w, h), 2.2).convert("RGB")
+    dithered = ImageChops.add(img, noise, 1.0, -128)
+    glow_mask = ImageChops.difference(img, Image.new("RGB", (w, h), bg)).convert("L").point(lambda v: 255 if v else 0)
+    img = Image.composite(dithered, img, glow_mask)
+    size = round(112 * s)
+    badge = Image.new("RGB", (size * th.SS, size * th.SS), (0, 0, 0))
+    mask = Image.new("L", badge.size, 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, badge.width - 1, badge.height - 1], fill=255)
+    d = ImageDraw.Draw(badge)
+    d.ellipse([0, 0, badge.width - 1, badge.height - 1], fill=th._rgb(L["pill"]), outline=th._rgb(L["ring"]),
+              width=round(2 * s * th.SS))
+    badge = badge.resize((size, size), Image.LANCZOS)
+    mask = mask.resize((size, size), Image.LANCZOS)
+    img.paste(badge, (cx - size // 2, cy - size // 2), mask)
+    ic = round(46 * s)
+    icon = th.icon("lock", ic, L["icon"], L["pill"], 2.0)
+    img.paste(icon, (cx - ic // 2, cy - ic // 2))
+    return img

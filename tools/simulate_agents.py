@@ -10,7 +10,6 @@ import argparse
 import asyncio
 import json
 import logging
-import math
 import sys
 import time
 from pathlib import Path
@@ -18,23 +17,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from PIL import Image, ImageDraw  # noqa: E402
+from PIL import Image  # noqa: E402
 
 from agent.client import AgentClient  # noqa: E402
 from agent.enroll import enroll  # noqa: E402
 
 STATE_FILE = ROOT / "tools" / ".sim_agents.json"
 NAMES = ["Aliyev Vali", "Karimova Zuhra", "Toshmatov Sardor", "Rahimova Malika", "Yusupov Bekzod",
-         "Qodirova Nilufar", "Ergashev Jasur", "Saidova Madina", "Nazarov Otabek", "Xolmatova Dilnoza"]
+         "Qodirova Nilufar", "Ergashev Jasur", "Saidova Madina", "Nazarov Otabek", "Xolmatova Dilnoza",
+         "Rashidov Doniyor", "Usmonova Shahnoza", "Abdullayev Temur", "Mirzayeva Gulnoza"]
 COLORS = [(52, 120, 246), (229, 57, 53), (67, 160, 71), (251, 140, 0), (142, 36, 170),
-          (0, 137, 123), (94, 53, 177), (216, 27, 96), (3, 155, 229), (124, 179, 66)]
+          (0, 137, 123), (94, 53, 177), (216, 27, 96), (3, 155, 229), (124, 179, 66),
+          (52, 120, 246), (229, 57, 53), (67, 160, 71), (251, 140, 0)]
 
 
 class SimPlatform:
     """AgentClient uchun soxta platforma. static=True bo'lsa ekran o'zgarmaydi (change detection testi)."""
 
-    def __init__(self, name: str, color: tuple[int, int, int], static: bool = False):
+    def __init__(self, name: str, color: tuple[int, int, int], static: bool = False, scene: str = "ide"):
         self.name, self.color, self.static = name, color, static
+        self.scene = scene
         self.locked = False
         self.lesson = False
         self.connected = False
@@ -47,22 +49,9 @@ class SimPlatform:
 
     def grab(self) -> Image.Image:
         self.grabs += 1
-        w, h = 1280, 720
-        img = Image.new("RGB", (w, h), (24, 26, 32))
-        d = ImageDraw.Draw(img)
-        d.rectangle([0, 0, w, 56], fill=self.color)
-        d.text((20, 18), f"{self.name} — simulyatsiya", fill="white")
-        if self.static:
-            d.text((40, 120), "Statik ekran (o'zgarmaydi)", fill=(200, 200, 200))
-        else:
-            t = time.time()
-            x = int((math.sin(t / 2) + 1) / 2 * (w - 260)) + 20
-            d.rectangle([x, 200, x + 240, 420], fill=self.color)
-            d.text((40, 120), time.strftime("%H:%M:%S"), fill="white")
-        if self.locked:
-            d.rectangle([0, 0, w, h], fill=(20, 20, 20))
-            d.text((w // 2 - 80, h // 2), "Notebook bloklandi", fill="white")
-        return img
+        from tools.sim_scenes import render
+        scene = "youtube" if self.app and "youtube" in self.app[0].lower() else self.scene
+        return render(scene, static=self.static, locked=self.locked)
 
     def apply_lock(self, locked: bool) -> None:
         self.locked = locked
@@ -127,7 +116,8 @@ def ensure_enrolled(server: str, code: str, count: int, persist: bool = True) ->
 def make_agents(server: str, creds: list[dict], static_index: int | None = None):
     agents = []
     for i, c in enumerate(creds):
-        plat = SimPlatform(c["name"], COLORS[i % len(COLORS)], static=(i == static_index))
+        from tools.sim_scenes import ORDER
+        plat = SimPlatform(c["name"], COLORS[i % len(COLORS)], static=(i == static_index), scene=ORDER[i % len(ORDER)])
         client = AgentClient(server, c["device_id"], c["token"], plat, version="sim", platform_name="sim")
         agents.append((plat, client))
     return agents
