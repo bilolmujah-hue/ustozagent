@@ -23,6 +23,15 @@ class RenameIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
+class GroupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+
+
+class DeviceGroupIn(BaseModel):
+    device_ids: list[int] = Field(min_length=1, max_length=200)
+    group_id: int | None = None  # None — guruhdan chiqarish
+
+
 class PolicyIn(BaseModel):
     mode: str = "blocklist"
     blocklist: list[str] = Field(default_factory=list, max_length=500)
@@ -164,6 +173,43 @@ async def revoke(device_id: int, request: Request, _t: Teacher = Depends(require
     if not await request.app.state.hub.remove_device(device_id):
         raise HTTPException(404, "Qurilma topilmadi")
     return {"ok": True}
+
+
+@router.get("/api/groups")
+async def list_groups(request: Request, _t: Teacher = Depends(require_teacher)) -> list[dict]:
+    return request.app.state.hub.group_list()
+
+
+@router.post("/api/groups")
+async def create_group(body: GroupIn, request: Request, _t: Teacher = Depends(require_teacher)) -> dict:
+    group, err = await request.app.state.hub.create_group(body.name)
+    if err:
+        raise HTTPException(409 if "bor" in err else 422, err)
+    return group
+
+
+@router.patch("/api/groups/{group_id}")
+async def rename_group(group_id: int, body: GroupIn, request: Request,
+                       _t: Teacher = Depends(require_teacher)) -> dict:
+    err = await request.app.state.hub.rename_group(group_id, body.name)
+    if err:
+        raise HTTPException(404 if "topilmadi" in err else 409, err)
+    return {"ok": True}
+
+
+@router.delete("/api/groups/{group_id}")
+async def delete_group(group_id: int, request: Request, _t: Teacher = Depends(require_teacher)) -> dict:
+    if not await request.app.state.hub.delete_group(group_id):
+        raise HTTPException(404, "Guruh topilmadi")
+    return {"ok": True}
+
+
+@router.put("/api/device-group")
+async def set_device_group(body: DeviceGroupIn, request: Request, _t: Teacher = Depends(require_teacher)) -> dict:
+    count, err = await request.app.state.hub.set_group(body.device_ids, body.group_id)
+    if err:
+        raise HTTPException(404, err)
+    return {"ok": True, "count": count}
 
 
 @router.get("/api/policy")

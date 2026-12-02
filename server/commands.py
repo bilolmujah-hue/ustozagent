@@ -45,8 +45,8 @@ def lock_command(hub: Hub, query: str, locked: bool) -> Reply:
         return Reply("Dars boshlanmagan. Avval /dars_boshla")
     action = "lock" if locked else "unlock"
     icon = "🔒" if locked else "🔓"
-    if not query.strip():
-        ids = [d["id"] for d in hub.device_list() if (d["id"] in hub.locked) != locked]
+    if not query.strip():  # ism yo'q — tanlash uchun tugmalar (hech kim avtomatik bloklanmaydi)
+        ids = [d["id"] for d in hub.device_list() if d["in_lesson"] and (d["id"] in hub.locked) != locked]
         if not ids:
             return Reply("Mos qurilma yo'q.")
         return Reply("Qaysi qurilma?", [[(f"{icon} {hub.name_of(i)}", f"{action}:{i}")] for i in ids[:40]])
@@ -62,7 +62,7 @@ def lock_all_prompt(hub: Hub, locked: bool) -> Reply:
     """/hammasini_blokla, /hammasini_och — xavfli amal: avval tasdiq so'raladi."""
     if not hub.lesson_active:
         return Reply("Dars boshlanmagan. Avval /dars_boshla")
-    count = len(hub.devices)
+    count = len(hub.members)
     if not count:
         return Reply("Qurilma yo'q.")
     if locked:
@@ -79,10 +79,24 @@ def lock_all_command(hub: Hub, locked: bool) -> str:
     return f"🔒 Hammasi bloklandi ({count} ta)" if locked else f"🔓 Hammasi ochildi ({count} ta)"
 
 
-async def start_lesson_command(hub: Hub, by: str = "") -> str:
-    if not await hub.start_lesson(by):
+async def start_lesson_command(hub: Hub, by: str = "", group: str = "") -> str:
+    """/dars_boshla — hamma bilan; /dars_boshla 7-A — faqat shu guruh bilan."""
+    if hub.lesson_active:
         return "Dars allaqachon boshlangan."
-    return (f"✅ Dars boshlandi ({hub.hm()}). Online: {len(hub.agents)}/{len(hub.devices)}.\n"
+    members, title = None, None
+    if group.strip():
+        gid = hub.find_group(group)
+        if gid is None:
+            names = ", ".join(g["name"] for g in hub.group_list()) or "hali guruh yo'q"
+            return f"«{group.strip()}» guruhi topilmadi. Guruhlar: {names}"
+        members = [d for d, i in hub.devices.items() if i.group_id == gid]
+        if not members:
+            return f"«{hub.groups[gid]}» guruhida o'quvchi yo'q. Panel → Sozlamalar → Guruhlar."
+        title = hub.groups[gid]
+    await hub.start_lesson(by, members, title)
+    online = sum(1 for d in hub.members if d in hub.agents)
+    who = f"{title}: " if title else ""
+    return (f"✅ Dars boshlandi ({hub.hm()}). {who}{len(hub.members)} o'quvchi, online: {online}.\n"
             f"Dars {hub.settings.lesson_max_minutes} daqiqadan keyin avtomatik tugaydi.")
 
 
@@ -97,7 +111,9 @@ def status_text(hub: Hub) -> str:
     online = sum(d["online"] for d in devices)
     if hub.lesson_active:
         left = max(0, int((hub.lesson_ends - hub.clock()) // 60))
-        head = f"📚 Dars: faol ({hub.hm(hub.lesson_started)} dan, {left} daqiqa qoldi)"
+        title = f"{hub.lesson_title}, " if hub.lesson_title else ""
+        head = (f"📚 Dars: faol ({title}{hub.hm(hub.lesson_started)} dan, {left} daqiqa qoldi, "
+                f"{len(hub.members)} o'quvchi)")
     else:
         head = "📚 Dars: yo'q"
     lines = [head, f"🟢 Online: {online}/{len(devices)}   🔒 Bloklangan: {len(hub.locked)}"]
@@ -106,7 +122,8 @@ def status_text(hub: Hub) -> str:
     for d in devices:
         dot = "🟢" if d["online"] else "⚪"
         lock = " 🔒" if d["locked"] else ""
-        lines.append(f"{dot} {d['name']}{lock}")
+        out = " — darsda emas" if hub.lesson_active and not d["in_lesson"] else ""
+        lines.append(f"{dot} {d['name']}{lock}{out}")
     if not devices:
         lines.append("Hali birorta qurilma ro'yxatdan o'tmagan.")
     return "\n".join(lines)

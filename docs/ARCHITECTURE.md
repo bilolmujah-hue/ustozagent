@@ -308,3 +308,29 @@ To'xtash sabablari: `teacher`, `teacher_left` (ustoz WebSocket'i uzildi/timeout)
   yonib-o'chadi, aloqa yo'q bo'lsa "· aloqa yo'q". Ro'yxatdan o'tish oynasi — faqat ism.
 * **Tekshiruv:** Playwright (Chrome) bilan 390/768/1440/2560 px × qorong'i/yorug' — `docs/screenshots/`.
   Agent oynalari rasmlari `tools/render_agent_mockups.py` (faqat Pillow — ekran rasmga olinmaydi).
+
+## 15. Tanlab boshqarish, dars a'zolari va guruhlar (v1.3.0)
+
+**Qoida:** o'quvchiga ta'sir qiladigan har bir buyruq aniq ro'yxat oladi. Ro'yxat yo'q / bo'sh / noto'g'ri bo'lsa —
+`error`, hech kimga ta'sir yo'q (jim holatda "hammaga" degan xatti-harakat yo'q). "Hammasi" faqat aniq so'ralganda:
+`lock_all` + `confirm: true`, `share_start targets: "all"`, `lesson_start members: "all"`.
+
+**Dars a'zolari** (`Hub.members`). Faqat a'zo `in_lesson`: unga `lesson active`, rejim, lock, ulashish, kadr/alert qabul
+qilinadi. A'zo bo'lmagan agent darsni umuman bilmaydi — belgi chiqmaydi, ekran olinmaydi, alert yo'q; server undan
+kelgan kadrni `not_member` bilan tashlaydi; dars tugaganda ham unga xabar yuborilmaydi. "Hammasi" bilan boshlangan
+darsga dars paytida qabul qilingan yangi qurilma ham qo'shiladi (`lesson_all`), tanlab/guruh bilan boshlanganiga — yo'q.
+A'zolar, sarlavha va `lesson_all` `settings.live` da saqlanadi (server qayta ishga tushsa tiklanadi).
+
+| Yo'nalish | `type` | Maydonlar | Ma'nosi |
+|---|---|---|---|
+| T→S | `lesson_start` | `members: "all" \| [id]` yoki `group_id` | `group_id` — guruh a'zolari, sarlavha = guruh nomi. Maydonsiz (eski panel) = hammasi |
+| T→S | `lesson_add` / `lesson_remove` | `device_ids` | Dars davomida qo'shish (dars xabari, rejim, ulashish + oxirgi kadr) / chiqarish (agentga `lesson false` — ochiladi, oyna yopiladi; kadri tozalanadi) |
+| S→T | `state.lesson` | `+ title, members` | "Dars · 7-A · 12:34 · 14 o'quvchi" |
+| S→T | `state.devices[]` | `+ in_lesson, group_id` | Panel "Darsda" / "Darsda emas" bo'limlari |
+| S→T | `state.groups[]` | `id, name, count` | Guruhlar |
+| S→T | `frames_clear` | `device_ids?` | Ro'yxat bo'lsa — faqat o'shalarning thumbnaillari tozalanadi |
+
+**Guruhlar:** `groups(id, name UNIQUE NOCASE, created_at)`, `devices.group_id` (bitta o'quvchi — bitta guruh; eski
+bazaga `ALTER TABLE`). REST: `GET/POST /api/groups`, `PATCH/DELETE /api/groups/{id}`, `PUT /api/device-group
+{device_ids, group_id|null}`. Bot: `/dars_boshla 7-A` (nom bo'yicha), `/holat` da "darsda emas" belgisi,
+`/blokla` faqat a'zolarni taklif qiladi, `/hammasini_blokla` inline tasdiq so'raydi.

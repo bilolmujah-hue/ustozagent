@@ -301,6 +301,47 @@ body.has-selbar .toasts { bottom: 92px; }
   .card-check { width: 28px; height: 28px; }
 }
 
+/* ---------- darsda / darsda emas */
+.lesson-count { color: var(--text-2); font-weight: 500; }
+.lesson-count:empty { display: none; }
+.lesson-pill.is-live .lesson-count::before { content: "· "; }
+.sec-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.sec-out { margin-top: 28px; padding-top: 16px; border-top: 1px dashed var(--border-strong); }
+.sec-toggle { width: 100%; background: transparent; border: 0; padding: 4px 0; cursor: pointer; color: var(--text); text-align: left; min-height: var(--tap); }
+.sec-toggle .chev { transition: transform var(--t) var(--ease); color: var(--text-3); }
+.sec-out.is-collapsed .chev { transform: rotate(-90deg); }
+.sec-out.is-collapsed .grid-out { display: none; }
+.grid-out { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@container (min-width: 560px) { .grid-out { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; } }
+@container (min-width: 820px) { .grid-out { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; } }
+@container (min-width: 1280px) { .grid-out { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+@container (min-width: 1900px) { .grid-out { grid-template-columns: repeat(10, minmax(0, 1fr)); } }
+.card.is-out { opacity: .62; box-shadow: none; }
+.card.is-out:hover, .card.is-out.is-selected { opacity: 1; }
+.card.is-out .card-media { cursor: default; aspect-ratio: 16 / 7; }
+.card.is-out .card-foot { min-height: 44px; padding-top: 2px; padding-bottom: 2px; }
+.card.is-out .card-lock, .card.is-out .card-more { width: 36px; height: 36px; }
+.card-lock.is-add:hover:not(:disabled) { color: var(--accent-text); border-color: var(--accent-line); background: var(--accent-soft); }
+.card-more { width: 32px; height: var(--tap); border-radius: var(--r); border: 0; background: transparent; color: var(--text-3); display: grid; place-items: center; cursor: pointer; flex: none; }
+.card-more:hover { background: var(--surface-2); color: var(--text); }
+/* popover menyu */
+.menu { position: fixed; z-index: 80; min-width: 220px; max-width: 300px; max-height: 70vh; overflow-y: auto; padding: 6px; border-radius: var(--r-md);
+  background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-lg); animation: menu-in var(--t-fast) var(--ease); }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+.menu-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 0 10px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--text); font-size: 13.5px; font-weight: 500; cursor: pointer; text-align: left; }
+.menu-item .i { width: 16px; height: 16px; color: var(--text-2); }
+.menu-item:hover, .menu-item:focus-visible { background: var(--surface-2); outline: none; }
+.menu-item.is-danger { color: var(--danger); }
+.menu-item:disabled { opacity: .45; cursor: not-allowed; }
+.menu-sep { height: 1px; margin: 6px 4px; background: var(--border); }
+.menu-label { padding: 6px 10px 4px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chip-btn { height: 30px; padding: 0 12px; border-radius: var(--r-full); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 12.5px; font-weight: 550; cursor: pointer; }
+.chip-btn:hover { border-color: var(--accent-line); color: var(--accent-text); }
+.select { min-height: var(--tap); padding: 0 8px; border-radius: var(--r); border: 1px solid var(--border-strong); background: var(--bg-raised); color: var(--text); max-width: 120px; }
+.group-ic { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); flex: none; }
+
 /* ---------- bo'sh holat */
 .empty { max-width: 560px; margin: 6vh auto 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 0 8px; animation: rise var(--t-slow) var(--ease); }
 .empty h2 { font-size: 22px; letter-spacing: -.02em; }

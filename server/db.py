@@ -16,7 +16,13 @@ CREATE TABLE IF NOT EXISTS devices (
     platform TEXT NOT NULL DEFAULT 'windows',
     created_at REAL NOT NULL,
     last_seen REAL,
-    status TEXT NOT NULL DEFAULT 'approved'   -- 'pending' (ustoz tasdig'ini kutmoqda) | 'approved'
+    status TEXT NOT NULL DEFAULT 'approved',  -- 'pending' (ustoz tasdig'ini kutmoqda) | 'approved'
+    group_id INTEGER                          -- sinf/guruh (groups.id) yoki NULL
+);
+CREATE TABLE IF NOT EXISTS groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -50,6 +56,7 @@ class Device:
     created_at: float
     last_seen: float | None
     status: str = STATUS_APPROVED
+    group_id: int | None = None
 
     @property
     def approved(self) -> bool:
@@ -78,6 +85,8 @@ class Database:
         if "status" not in cols:
             await self.conn.execute(
                 "ALTER TABLE devices ADD COLUMN status TEXT NOT NULL DEFAULT 'approved'")
+        if "group_id" not in cols:  # v1.3.0: guruhlar (sinflar)
+            await self.conn.execute("ALTER TABLE devices ADD COLUMN group_id INTEGER")
 
     async def close(self) -> None:
         if self.conn:
@@ -136,6 +145,40 @@ class Database:
         else:
             await self.conn.execute("UPDATE devices SET last_seen=? WHERE id=?", (time.time(), device_id))
         await self.conn.commit()
+
+    async def set_device_group(self, device_ids: list[int], group_id: int | None) -> None:
+        await self.conn.executemany("UPDATE devices SET group_id=? WHERE id=?", [(group_id, d) for d in device_ids])
+        await self.conn.commit()
+
+    # --- guruhlar (sinflar) ---
+    async def list_groups(self) -> list[dict]:
+        async with self.conn.execute("SELECT id, name, created_at FROM groups ORDER BY name COLLATE NOCASE") as cur:
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def add_group(self, name: str, created_at: float | None = None) -> int | None:
+        """Nom band bo'lsa None."""
+        try:
+            cur = await self.conn.execute("INSERT INTO groups(name, created_at) VALUES (?,?)",
+                                          (name, time.time() if created_at is None else created_at))
+        except aiosqlite.IntegrityError:
+            return None
+        await self.conn.commit()
+        return cur.lastrowid
+
+    async def rename_group(self, group_id: int, name: str) -> bool | None:
+        """True — o'zgardi, False — topilmadi, None — nom band."""
+        try:
+            cur = await self.conn.execute("UPDATE groups SET name=? WHERE id=?", (name, group_id))
+        except aiosqlite.IntegrityError:
+            return None
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    async def delete_group(self, group_id: int) -> bool:
+        cur = await self.conn.execute("DELETE FROM groups WHERE id=?", (group_id,))
+        await self.conn.execute("UPDATE devices SET group_id=NULL WHERE group_id=?", (group_id,))
+        await self.conn.commit()
+        return cur.rowcount > 0
 
     # --- sozlamalar ---
     async def get_setting(self, key: str, default=None):

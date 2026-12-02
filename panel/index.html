@@ -53,6 +53,11 @@
       <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="17" rx="2.5"/><path d="M8 2.5v4M16 2.5v4M3 10h18"/></symbol>
       <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></symbol>
       <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+      <symbol id="i-user-minus" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/></symbol>
+      <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.5"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
       <symbol id="i-check-all" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6"/></symbol>
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
     </defs>
@@ -73,6 +78,7 @@
         <span class="live-dot" aria-hidden="true"></span>
         <span id="lesson-label">Dars boshlanmagan</span>
         <span id="lesson-timer" class="mono"></span>
+        <span id="lesson-count" class="lesson-count"></span>
       </div>
       <div class="stats" aria-label="Holat">
         <span class="stat"><i class="dot dot-online" aria-hidden="true"></i><b id="stat-online">0</b><span>online</span></span>
@@ -147,7 +153,15 @@
         <button id="btn-invite-empty" class="btn btn-primary btn-lg"><svg class="i"><use href="#i-user-plus"/></svg><span>O'quvchi qo'shish</span></button>
       </section>
 
-      <div id="grid" class="grid" aria-label="O'quvchilar ekranlari" tabindex="-1"></div>
+      <div id="sec-in-head" class="sec-head" hidden><h2>Darsda</h2><span id="sec-in-count" class="badge badge-accent">0</span></div>
+      <div id="grid" class="grid" aria-label="Darsdagi o'quvchilar ekranlari" tabindex="-1"></div>
+      <section id="sec-out" class="sec-out" aria-labelledby="sec-out-h" hidden>
+        <button id="btn-sec-out" class="sec-head sec-toggle" aria-expanded="true" aria-controls="grid-out">
+          <h2 id="sec-out-h">Darsda emas</h2><span id="sec-out-count" class="badge">0</span>
+          <span class="muted small">— ekrani olinmaydi, belgi chiqmaydi</span><span class="grow"></span>
+          <svg class="i chev"><use href="#i-chevron"/></svg></button>
+        <div id="grid-out" class="grid grid-out" aria-label="Darsda bo'lmagan o'quvchilar"></div>
+      </section>
     </main>
 
     <aside id="feed" class="feed-panel" aria-labelledby="feed-h">
@@ -193,6 +207,9 @@
     <button id="sel-lock" class="btn btn-sm btn-danger"><svg class="i"><use href="#i-lock"/></svg><span>Blokla</span></button>
     <button id="sel-unlock" class="btn btn-sm"><svg class="i"><use href="#i-unlock"/></svg><span>Och</span></button>
     <button id="sel-share" class="btn btn-sm"><svg class="i"><use href="#i-cast"/></svg><span>Ekranimni ko'rsat</span></button>
+    <button id="sel-add" class="btn btn-sm"><svg class="i"><use href="#i-user-plus"/></svg><span>Darsga qo'sh</span></button>
+    <button id="sel-remove" class="btn btn-sm"><svg class="i"><use href="#i-user-minus"/></svg><span>Darsdan chiqar</span></button>
+    <button id="sel-group" class="btn btn-sm" aria-haspopup="menu"><svg class="i"><use href="#i-users"/></svg><span>Guruh</span></button>
     <button id="sel-clear" class="icon-btn" title="Tanlovni bekor qilish (Esc)" aria-label="Tanlovni bekor qilish"><svg class="i"><use href="#i-x"/></svg></button>
   </div>
 
@@ -215,6 +232,28 @@
         <button id="invite-copy" class="btn btn-primary"><svg class="i"><use href="#i-copy"/></svg><span>Nusxalash</span></button>
         <button id="invite-share" class="btn"><svg class="i"><use href="#i-send"/></svg><span>Telegramda ulashish</span></button>
       </div>
+    </div>
+  </aside>
+
+  <!-- Darsni boshlash -->
+  <aside id="lesson-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="lesson-h" hidden>
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="panel-head"><h2 id="lesson-h">Darsni boshlash</h2><span class="grow"></span>
+      <button class="icon-btn" data-close="lesson-sheet" aria-label="Yopish"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="sheet-body">
+      <span class="field-label">Qaysi o'quvchilar bilan</span>
+      <div class="segmented" role="radiogroup" aria-label="Qaysi o'quvchilar bilan">
+        <label><input type="radio" name="lesson-to" value="all" checked><span>Hammasi</span></label>
+        <label><input type="radio" name="lesson-to" value="group"><span>Guruh</span></label>
+        <label><input type="radio" name="lesson-to" value="pick"><span>Tanlash</span></label>
+      </div>
+      <div id="lesson-groups" class="choice-list" hidden></div>
+      <div id="lesson-pick-wrap" hidden>
+        <div id="lesson-quick" class="chip-row"></div>
+        <ul id="lesson-pick" class="pick-list"></ul>
+      </div>
+      <p id="lesson-summary" class="muted small"></p>
+      <button id="lesson-go" class="btn btn-primary btn-block btn-lg"><svg class="i"><use href="#i-play"/></svg><span>Darsni boshlash</span></button>
     </div>
   </aside>
 
@@ -262,6 +301,7 @@
     <div class="tabs" role="tablist">
       <button class="tab" role="tab" aria-selected="true" data-tab="tab-apps">Ilovalar</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="tab-students">O'quvchilar</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="tab-groups">Guruhlar</button>
     </div>
     <div class="sheet-body">
       <section id="tab-apps" role="tabpanel">
@@ -283,6 +323,11 @@
       </section>
       <section id="tab-students" role="tabpanel" hidden>
         <ul id="student-list" class="student-list"></ul>
+      </section>
+      <section id="tab-groups" role="tabpanel" hidden>
+        <p class="muted small">Guruh (sinf) — masalan 7-A. Darsni bir bosishda shu guruh bilan boshlaysiz.</p>
+        <form id="group-add" class="add-row"><input class="input" placeholder="Yangi guruh: 7-A" maxlength="32" aria-label="Yangi guruh nomi"><button class="btn"><svg class="i"><use href="#i-plus"/></svg><span>Qo'shish</span></button></form>
+        <ul id="group-list" class="student-list"></ul>
       </section>
     </div>
   </aside>

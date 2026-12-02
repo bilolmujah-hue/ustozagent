@@ -323,6 +323,35 @@ async def scenario(base: str, ws_base: str, restart_server) -> None:
     assert not t.frames_since(t3), "dars tugagandan keyin kadr keldi"
     ok("dars tugadi: hammasi ochildi, kadrlar to'xtadi")
 
+    # tanlangan o'quvchilar bilan dars: darsga kirmaganlar to'liq jim (dars yo'q, ekran olinmaydi, kadr yo'q)
+    plat4, plat1, plat2 = agents[4][0], agents[1][0], agents[2][0]
+    grabs_out = (plat4.grabs, plat0b.grabs)
+    t4 = time.monotonic()
+    await t.send(type="lesson_start", members=[ids[1], ids[2]])
+    await wait_for(lambda: plat1.lesson and plat2.lesson, 5, "tanlanganlar darsga kirmadi")
+    await wait_for(lambda: {h.device_id for h in t.frames_since(t4, P.KIND_THUMB)} >= {ids[1], ids[2]}, 8,
+                   "tanlanganlardan thumbnail kelmadi")
+    await asyncio.sleep(2)
+    assert not plat4.lesson and not plat0b.lesson, "darsga kirmagan agent dars xabarini oldi"
+    assert (plat4.grabs, plat0b.grabs) == grabs_out, "darsga kirmagan agentning ekrani olindi"
+    assert not t.frames_since(t4, device_id=ids[4]) and not t.frames_since(t4, device_id=target)
+    assert t.state["lesson"]["members"] == 2
+    ok("tanlangan 2 o'quvchi bilan dars: qolganlarida dars yo'q, ekran olinmadi, kadr kelmadi")
+    t5 = time.monotonic()
+    await t.send(type="lesson_add", device_ids=[ids[4]])
+    await wait_for(lambda: plat4.lesson, 5, "dars davomida qo'shilmadi")
+    await wait_for(lambda: t.frames_since(t5, device_id=ids[4]), 8, "qo'shilgandan kadr kelmadi")
+    await t.send(type="lock", device_ids=[ids[2]])
+    await wait_for(lambda: plat2.locked, 3, "bloklanmadi")
+    await t.send(type="lesson_remove", device_ids=[ids[2]])
+    await wait_for(lambda: not plat2.lesson and not plat2.locked, 5, "darsdan chiqarilgan agent jim bo'lmadi")
+    g2 = plat2.grabs
+    await asyncio.sleep(3)
+    assert plat2.grabs == g2 and plat1.lesson and plat4.lesson
+    ok("dars davomida qo'shish (kadr keldi) va chiqarish (ochildi, ekran olinmaydi) ishladi")
+    await t.send(type="lesson_stop")
+    await wait_for(lambda: not plat1.lesson and not plat4.lesson, 5, "dars tugamadi")
+
     await t.close()
     for _, c in agents:
         c.stop()

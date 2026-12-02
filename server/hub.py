@@ -30,6 +30,8 @@ POLICY_MAX_ITEMS = 200
 POLICY_ITEM_MAX_LEN = 64
 MAX_PENDING = 40                 # bir vaqtda kutilayotgan so'rovlar (spamdan himoya)
 MAX_IDS = 200                    # bitta buyruqdagi device_ids chegarasi
+MAX_GROUPS = 50
+GROUP_NAME_MAX = 32
 PENDING_TTL_S = 24 * 3600        # tasdiqlanmagan so'rov 24 soatdan keyin o'chiriladi
 
 
@@ -38,6 +40,7 @@ class DeviceInfo:
     name: str
     platform: str = "windows"
     created_at: float = 0.0
+    group_id: int | None = None
 
 
 @dataclass
@@ -134,11 +137,18 @@ class Hub:
         self.offline_notified: set[int] = set()
         self.share: ShareState | None = None
         self.last_alert: dict[int, dict] = {}    # device_id → {ts, label} (panel kartasida "taqiqlangan ilova")
+        # Dars a'zolari: faqat shular darsda. Qolganlar to'liq jim — dars xabari, belgi, kadr, alert yo'q.
+        self.members: set[int] = set()
+        self.lesson_title: str | None = None     # masalan, guruh nomi ("7-A")
+        self.lesson_all = False                  # "hammasi" bilan boshlangan — yangi qabul qilinganlar ham qo'shiladi
+        self.groups: dict[int, str] = {}
 
     async def load(self) -> None:
+        self.groups = {g["id"]: g["name"] for g in await self.db.list_groups()}
         for d in await self.db.list_devices():
             target = self.devices if d.status == STATUS_APPROVED else self.pending
-            target[d.id] = DeviceInfo(d.name, d.platform, d.created_at)
+            gid = d.group_id if d.group_id in self.groups else None
+            target[d.id] = DeviceInfo(d.name, d.platform, d.created_at, gid)
         self.policy = normalize_policy(await self.db.get_setting("policy", DEFAULT_POLICY))
         await self._restore_live()
 
@@ -154,13 +164,18 @@ class Hub:
                 await self.db.set_setting("live", {})
             return
         self.lesson_started, self.lesson_ends = float(started), float(ends)
-        self.locked = {d for d in live.get("locked") or [] if d in self.devices}
+        saved = live.get("members")  # eski saqlovda yo'q — hamma a'zo
+        self.members = set(self.devices) if saved is None else {d for d in saved if d in self.devices}
+        self.lesson_title = live.get("title") if isinstance(live.get("title"), str) else None
+        self.lesson_all = bool(live.get("all", saved is None))
+        self.locked = {d for d in live.get("locked") or [] if d in self.members}
         log.info("dars holati tiklandi: %d daqiqa qoldi, %d ta qurilma bloklangan",
                  int((ends - self.clock()) // 60), len(self.locked))
 
     def _save_live(self) -> None:
         state = {"lesson_started": self.lesson_started, "lesson_ends": self.lesson_ends,
-                 "locked": sorted(self.locked)} if self.lesson_active else {}
+                 "locked": sorted(self.locked), "members": sorted(self.members),
+                 "title": self.lesson_title, "all": self.lesson_all} if self.lesson_active else {}
         self.alerts.spawn(self.db.set_setting("live", state))
 
     # ------------------------------------------------------------------ yordamchilar
@@ -175,13 +190,17 @@ class Hub:
         info = self.devices.get(device_id)
         return info.name if info else f"#{device_id}"
 
-    def lesson_for_agent(self) -> dict:
-        if not self.lesson_active:
+    def in_lesson(self, device_id: int) -> bool:
+        """Qurilma hozirgi darsning a'zosimi. A'zo bo'lmasa — hech narsa olmaydi va yubormaydi."""
+        return self.lesson_active and device_id in self.members
+
+    def lesson_for_agent(self, device_id: int) -> dict:
+        if not self.in_lesson(device_id):
             return {"active": False, "remaining_s": None}
         return {"active": True, "remaining_s": max(0, int(self.lesson_ends - self.clock()))}
 
     def desired_mode(self, device_id: int) -> str:
-        if not self.lesson_active or not self.teachers:
+        if not self.in_lesson(device_id) or not self.teachers:
             return MODE_IDLE
         if any(t.viewing == device_id for t in self.teachers):
             return MODE_BIG
@@ -198,8 +217,9 @@ class Hub:
 
     def device_list(self) -> list[dict]:
         items = [
-            {"id": did, "name": info.name, "platform": info.platform,
-             "online": did in self.agents, "locked": did in self.locked, "alert": self.last_alert.get(did)}
+            {"id": did, "name": info.name, "platform": info.platform, "group_id": info.group_id,
+             "online": did in self.agents, "locked": did in self.locked, "alert": self.last_alert.get(did),
+             "in_lesson": self.in_lesson(did)}
             for did, info in self.devices.items()
         ]
         return sorted(items, key=lambda d: (d["name"].lower(), d["id"]))
@@ -213,8 +233,8 @@ class Hub:
         s = self.agents.get(device_id)
         return {
             "device_id": device_id, "name": self.name_of(device_id), "pending": False,
-            "lesson": self.lesson_for_agent(),
-            "locked": self.lesson_active and device_id in self.locked,
+            "lesson": self.lesson_for_agent(device_id),
+            "locked": self.in_lesson(device_id) and device_id in self.locked,
             "mode": s.mode if s else MODE_IDLE, "policy": self.policy,
         }
 
@@ -222,8 +242,10 @@ class Hub:
         msg = {
             "type": "state",
             "lesson": {"active": self.lesson_active, "started_at": self.lesson_started,
-                       "ends_at": self.lesson_ends},
+                       "ends_at": self.lesson_ends, "title": self.lesson_title,
+                       "members": len(self.members) if self.lesson_active else 0},
             "devices": self.device_list(),
+            "groups": self.group_list(),
             "pending": self.pending_list(),
             "policy": self.policy,
             "share": self.share_info(teacher),
@@ -257,6 +279,7 @@ class Hub:
         device_id = await self.db.add_device(name, token_hash, platform, status, created_at=now)
         if approved:
             self.devices[device_id] = DeviceInfo(name, platform, now)
+            self._join_if_all(device_id)
             self.broadcast_state()
             await self.add_event("enroll", f"Yangi qurilma ro'yxatdan o'tdi: {name}", device_id)
             return device_id
@@ -279,11 +302,12 @@ class Hub:
         await self.db.set_status(device_id, STATUS_APPROVED)
         self.pending.pop(device_id, None)
         self.devices[device_id] = info
+        self._join_if_all(device_id)
         s = self.waiting.pop(device_id, None)
         if s:
             s.approved = True
             self.agents[device_id] = s
-            if self.lesson_active:
+            if self.in_lesson(device_id):
                 self.seen_in_lesson.add(device_id)
             s.mode = self.desired_mode(device_id)
             s.peer.send_json({"type": "approved", **self.welcome_payload(device_id)})
@@ -291,6 +315,12 @@ class Hub:
         self.broadcast_state()
         await self.add_event("enroll", f"✅ {info.name} qabul qilindi", device_id)
         return None
+
+    def _join_if_all(self, device_id: int) -> None:
+        """Dars "hammasi bilan" boshlangan bo'lsa, dars paytida qabul qilingan qurilma ham darsga kiradi."""
+        if self.lesson_active and self.lesson_all:
+            self.members.add(device_id)
+            self._save_live()
 
     async def reject_device(self, device_id) -> str | None:
         info = self.pending.get(device_id) if isinstance(device_id, int) else None
@@ -325,8 +355,9 @@ class Hub:
             return False
         name = self.name_of(device_id)
         self.devices.pop(device_id, None)
-        if device_id in self.locked:
+        if device_id in self.locked or device_id in self.members:
             self.locked.discard(device_id)
+            self.members.discard(device_id)
             self._save_live()
         self.thumbs.pop(device_id, None)
         s = self.agents.pop(device_id, None)
@@ -347,6 +378,80 @@ class Hub:
         self.broadcast_state()
         return self.policy
 
+    # ------------------------------------------------------------------ guruhlar (sinflar)
+    def group_list(self) -> list[dict]:
+        counts: dict[int, int] = {}
+        for info in self.devices.values():
+            if info.group_id is not None:
+                counts[info.group_id] = counts.get(info.group_id, 0) + 1
+        items = [{"id": gid, "name": name, "count": counts.get(gid, 0)} for gid, name in self.groups.items()]
+        return sorted(items, key=lambda g: (g["name"].lower(), g["id"]))
+
+    @staticmethod
+    def _group_name(name) -> str:
+        return " ".join(str(name or "").split())[:GROUP_NAME_MAX]
+
+    def find_group(self, query: str) -> int | None:
+        q = self._group_name(query).lower()
+        if not q:
+            return None
+        exact = [gid for gid, n in self.groups.items() if n.lower() == q]
+        if exact:
+            return exact[0]
+        part = [gid for gid, n in self.groups.items() if q in n.lower()]
+        return part[0] if len(part) == 1 else None
+
+    async def create_group(self, name) -> tuple[dict | None, str | None]:
+        name = self._group_name(name)
+        if not name:
+            return None, "Guruh nomi bo'sh"
+        if len(self.groups) >= MAX_GROUPS:
+            return None, f"Guruhlar soni {MAX_GROUPS} tadan oshmasin"
+        gid = await self.db.add_group(name, self.clock())
+        if gid is None:
+            return None, "Bunday guruh bor"
+        self.groups[gid] = name
+        self.broadcast_state()
+        return {"id": gid, "name": name, "count": 0}, None
+
+    async def rename_group(self, gid: int, name) -> str | None:
+        name = self._group_name(name)
+        if not name:
+            return "Guruh nomi bo'sh"
+        if gid not in self.groups:
+            return "Guruh topilmadi"
+        res = await self.db.rename_group(gid, name)
+        if res is None:
+            return "Bunday guruh bor"
+        self.groups[gid] = name
+        self.broadcast_state()
+        return None
+
+    async def delete_group(self, gid: int) -> bool:
+        if gid not in self.groups or not await self.db.delete_group(gid):
+            return False
+        del self.groups[gid]
+        for info in self.devices.values():
+            if info.group_id == gid:
+                info.group_id = None
+        self.broadcast_state()
+        return True
+
+    async def set_group(self, ids: list[int] | None, gid: int | None) -> tuple[int, str | None]:
+        """O'quvchilarni guruhga qo'shish (gid=None — guruhdan chiqarish)."""
+        if not ids:
+            return 0, "Hech kim tanlanmagan"
+        if gid is not None and gid not in self.groups:
+            return 0, "Guruh topilmadi"
+        valid = [d for d in ids if d in self.devices]
+        if not valid:
+            return 0, "Qurilma topilmadi"
+        await self.db.set_device_group(valid, gid)
+        for d in valid:
+            self.devices[d].group_id = gid
+        self.broadcast_state()
+        return len(valid), None
+
     # ------------------------------------------------------------------ agentlar
     async def authenticate_agent(self, device_id, token) -> bool:
         if not isinstance(device_id, int) or not isinstance(token, str):
@@ -365,7 +470,7 @@ class Hub:
         info = self.devices.setdefault(device_id, DeviceInfo(f"#{device_id}", platform))
         info.platform = platform
         self.offline_since.pop(device_id, None)
-        if self.lesson_active:
+        if self.in_lesson(device_id):
             self.seen_in_lesson.add(device_id)
         s.mode = self.desired_mode(device_id)
         peer.send_json({"type": "welcome", **self.welcome_payload(device_id)})
@@ -400,7 +505,7 @@ class Hub:
         del self.agents[s.device_id]
         if self.share:
             self.share.showing.discard(s.device_id)
-        if self.lesson_active:
+        if self.in_lesson(s.device_id):
             self.offline_since[s.device_id] = self.clock() if at is None else at
         # viewing saqlanadi: agent qayta ulansa big rejim davom etadi
         self.broadcast_state()
@@ -421,7 +526,7 @@ class Hub:
         elif kind == "share_status":
             self._share_status(s.device_id, bool(msg.get("showing")))
         elif kind == "alert":
-            if self.lesson_active:  # dars tashqarisida alert qabul qilinmaydi
+            if self.in_lesson(s.device_id):  # dars tashqarisida / darsda bo'lmagandan alert qabul qilinmaydi
                 await self.handle_agent_alert(s, msg)
 
     def agent_frame(self, s: AgentSession, data: bytes) -> str:
@@ -433,6 +538,8 @@ class Hub:
             return "pending"
         if not self.lesson_active:
             return "no_lesson"
+        if s.device_id not in self.members:
+            return "not_member"  # darsda emas — ekrani hech kimga ko'rsatilmaydi
         hdr = unpack_header(data)
         if hdr is None or hdr.kind == KIND_SHARE:  # agent ustoz ekrani kadrini yubora olmaydi
             return "bad"
@@ -511,8 +618,13 @@ class Hub:
         if kind == "ping":
             ts.peer.send_json({"type": "pong", "t": self.clock()})
         elif kind == "lesson_start":
-            if not await self.start_lesson(ts.teacher.name):
-                err = "Dars allaqachon boshlangan"
+            err = await self._lesson_start_cmd(ts, msg)
+        elif kind in ("lesson_add", "lesson_remove"):
+            ids = parse_ids(msg)
+            fn = self.add_members if kind == "lesson_add" else self.remove_members
+            count, err = await fn(ids or [])
+            if not err:
+                self._done(ts, f"{count} ta o'quvchi " + ("darsga qo'shildi" if kind == "lesson_add" else "darsdan chiqarildi"))
         elif kind == "lesson_stop":
             if not await self.stop_lesson("teacher"):
                 err = "Dars boshlanmagan"
@@ -547,39 +659,136 @@ class Hub:
         if err:
             ts.peer.send_json({"type": "error", "message": err})
 
+    async def _lesson_start_cmd(self, ts: TeacherSession, msg: dict) -> str | None:
+        """members: "all" (yoki yo'q) | [device_id] ; group_id: shu guruh (members yo'q bo'lsa — guruh a'zolari)."""
+        if self.lesson_active:
+            return "Dars allaqachon boshlangan"
+        gid = msg.get("group_id")
+        title = None
+        if gid is not None:
+            if not isinstance(gid, int) or gid not in self.groups:
+                return "Guruh topilmadi"
+            title = self.groups[gid]
+        raw = msg.get("members")
+        if raw is None and gid is not None:
+            members = [d for d, i in self.devices.items() if i.group_id == gid]
+        elif raw in (None, "all"):
+            members = None
+        else:
+            members = parse_ids({"device_ids": raw})
+            if members is None:
+                return "Hech kim tanlanmagan"
+        if members is not None and not any(d in self.devices for d in members):
+            return "Hech kim tanlanmagan" if gid is None else "Guruhda o'quvchi yo'q"
+        await self.start_lesson(ts.teacher.name, members, title)
+        return None
+
     @staticmethod
     def _done(ts: TeacherSession, message: str) -> None:
         """Amal bajarildi — panelda qisqa xabar (toast)."""
         ts.peer.send_json({"type": "done", "message": message})
 
     # ------------------------------------------------------------------ dars va bloklash
-    async def start_lesson(self, by: str = "") -> bool:
+    async def start_lesson(self, by: str = "", members: list[int] | None = None, title: str | None = None) -> bool:
+        """members=None — hamma tasdiqlangan qurilma. Darsga kirmaganlarga hech narsa yuborilmaydi."""
         if self.lesson_active:
             return False
         now = self.clock()
         self.lesson_started = now
         self.lesson_ends = now + self.settings.lesson_max_minutes * 60
+        self.members = set(self.devices) if members is None else {d for d in members if d in self.devices}
+        self.lesson_title = title
+        self.lesson_all = members is None
         self.locked.clear()
         self.thumbs.clear()
         self.last_alert.clear()
         self.offline_since.clear()
         self.offline_notified.clear()
-        self.seen_in_lesson = set(self.agents)
+        self.seen_in_lesson = self.members & set(self.agents)
         self.alerts.reset()
-        lesson = self.lesson_for_agent()
-        for s in self.agents.values():
-            s.peer.send_json({"type": "lesson", **lesson})
+        for did in self.members & set(self.agents):
+            self.agents[did].peer.send_json({"type": "lesson", **self.lesson_for_agent(did)})
         self.recompute_modes()
         self.broadcast_state()
         self._save_live()
-        await self.add_event("lesson", f"Dars boshlandi ({self.hm(now)})" + (f" — {by}" if by else ""))
+        who = f"{title}, " if title else ""
+        await self.add_event("lesson", f"Dars boshlandi ({self.hm(now)}, {who}{len(self.members)} o'quvchi)"
+                             + (f" — {by}" if by else ""))
         return True
+
+    async def add_members(self, ids: list[int]) -> tuple[int, str | None]:
+        """Dars davomida o'quvchini qo'shish: dars xabari, rejim, (ulashish bo'lsa) ustoz ekrani."""
+        if not self.lesson_active:
+            return 0, "Dars boshlanmagan"
+        if not ids:
+            return 0, "Hech kim tanlanmagan"
+        new = [d for d in ids if d in self.devices and d not in self.members]
+        if not new:
+            return 0, "Tanlanganlar allaqachon darsda"
+        self.members.update(new)
+        for did in new:
+            s = self.agents.get(did)
+            if s:
+                self.seen_in_lesson.add(did)
+                s.peer.send_json({"type": "lesson", **self.lesson_for_agent(did)})
+                self._share_to_new_agent(s)
+        self.recompute_modes()
+        self.broadcast_state()
+        self._save_live()
+        await self.add_event("lesson", self._names_text(new) + " darsga qo'shildi")
+        return len(new), None
+
+    async def remove_members(self, ids: list[int]) -> tuple[int, str | None]:
+        """Darsdan chiqarish: agent darhol jim (belgi yo'qoladi, ochiladi, ekran olinmaydi)."""
+        if not self.lesson_active:
+            return 0, "Dars boshlanmagan"
+        if not ids:
+            return 0, "Hech kim tanlanmagan"
+        gone = [d for d in ids if d in self.members]
+        if not gone:
+            return 0, "Tanlanganlar darsda emas"
+        for did in gone:
+            self.members.discard(did)
+            self.locked.discard(did)
+            self.thumbs.pop(did, None)
+            self.last_alert.pop(did, None)
+            self.offline_since.pop(did, None)
+            self.seen_in_lesson.discard(did)
+            self.offline_notified.discard(did)
+            for t in self.teachers:
+                if t.viewing == did:
+                    t.viewing = None
+            if self.share:
+                self.share.showing.discard(did)
+                if self.share.targets is not None:
+                    self.share.targets.discard(did)
+            s = self.agents.get(did)
+            if s:  # agent "dars tugadi" deb biladi: ochiladi, ulashish oynasi yopiladi, kadr yubormaydi
+                s.mode = MODE_IDLE
+                s.peer.send_json({"type": "lesson", "active": False, "remaining_s": None})
+                s.peer.send_json({"type": "mode", "mode": MODE_IDLE})
+        if self.share and self.share.targets is not None and not self.share.targets:
+            self.stop_share("teacher")  # tanlanganlarning hammasi chiqdi
+        self.broadcast_teachers({"type": "frames_clear", "device_ids": gone})
+        self.recompute_modes()
+        self.broadcast_state()
+        self._save_live()
+        await self.add_event("lesson", self._names_text(gone) + " darsdan chiqarildi")
+        return len(gone), None
+
+    def _names_text(self, ids: list[int]) -> str:
+        names = [self.name_of(d) for d in ids]
+        return ", ".join(names) if len(names) <= 3 else f"{', '.join(names[:3])} va yana {len(names) - 3} ta"
 
     async def stop_lesson(self, reason: str = "teacher") -> bool:
         if not self.lesson_active:
             return False
         self.stop_share("lesson_end")
+        members = self.members
         self.lesson_started = self.lesson_ends = None
+        self.members = set()
+        self.lesson_title = None
+        self.lesson_all = False
         unlocked = len(self.locked)
         self.locked.clear()
         self.thumbs.clear()  # dars tugadi — xotiradagi kadrlar o'chiriladi
@@ -590,8 +799,10 @@ class Hub:
         self.alerts.reset()
         for t in self.teachers:
             t.viewing = None
-        for s in self.agents.values():
+        for did, s in self.agents.items():
             s.mode = MODE_IDLE
+            if did not in members:
+                continue  # darsda bo'lmaganlar umuman bezovta qilinmaydi
             s.peer.send_json({"type": "lesson", "active": False, "remaining_s": None})
             s.peer.send_json({"type": "lock", "locked": False})
             s.peer.send_json({"type": "mode", "mode": MODE_IDLE})
@@ -619,9 +830,12 @@ class Hub:
             return 0, "Dars boshlanmagan"
         if not ids:
             return 0, "Hech kim tanlanmagan"
-        valid = [d for d in ids if d in self.devices]
-        if not valid:
+        known = [d for d in ids if d in self.devices]
+        if not known:
             return 0, "Qurilma topilmadi"
+        valid = [d for d in known if d in self.members]  # darsda bo'lmagan notebook bloklanmaydi
+        if not valid:
+            return 0, "O'quvchi darsda emas" if len(known) == 1 else "Tanlanganlar darsda emas"
         for did in valid:
             if locked:
                 self.locked.add(did)
@@ -638,14 +852,14 @@ class Hub:
         """Hammasi (panel tasdiq so'raydi, bot — alohida buyruq)."""
         if not self.lesson_active:
             return 0, "Dars boshlanmagan"
-        if not self.devices:
+        if not self.members:
             return 0, None
-        return self.set_locked_many(list(self.devices), locked)
+        return self.set_locked_many(sorted(self.members), locked)
 
     # ------------------------------------------------------------------ ustoz ekranini ulashish
     def share_targets(self, device_id: int) -> bool:
         sh = self.share
-        return bool(sh) and device_id in self.devices and (sh.targets is None or device_id in sh.targets)
+        return bool(sh) and device_id in self.members and (sh.targets is None or device_id in sh.targets)
 
     def share_target_ids(self) -> list[int]:
         """Hozir ulashishni olishi kerak bo'lgan online (tasdiqlangan) agentlar."""
@@ -678,9 +892,9 @@ class Hub:
         if targets == "all":  # aniq "all" kerak: maqsadsiz buyruq hech kimga ko'rsatmaydi
             new_targets = None
         elif isinstance(targets, list) and all(isinstance(x, int) for x in targets):
-            new_targets = {x for x in targets if x in self.devices}
+            new_targets = {x for x in targets if x in self.members}
             if not new_targets:
-                return "Hech kim tanlanmagan"
+                return "Tanlanganlar darsda emas" if any(x in self.devices for x in targets) else "Hech kim tanlanmagan"
         else:
             return "Noto'g'ri ro'yxat"
         before = set(self.share_target_ids()) if self.share else set()
@@ -705,9 +919,10 @@ class Hub:
         sh = self.share
         if sh is None:
             return False
+        targets = [did for did in self.agents if did in self.members and (sh.targets is None or did in sh.targets)]
         self.share = None  # avval holat: recompute_modes thumb ga qaytarsin
-        for s in self.agents.values():
-            s.peer.send_json({"type": "share", "active": False})
+        for did in targets:  # darsda bo'lmaganlar bezovta qilinmaydi
+            self.agents[did].peer.send_json({"type": "share", "active": False})
         self.recompute_modes()
         self.broadcast_state()
         mins = max(1, round((self.clock() - sh.started_at) / 60))
@@ -786,7 +1001,7 @@ class Hub:
         if self.lesson_active:
             for did, since in list(self.offline_since.items()):
                 if (did in self.seen_in_lesson and did not in self.offline_notified
-                        and did in self.devices and now - since > OFFLINE_AFTER_S):
+                        and did in self.members and now - since > OFFLINE_AFTER_S):
                     self.offline_notified.add(did)
                     text = f"{self.name_of(did)}: agent o'chdi / aloqa uzildi ({self.hm(since)})"
                     await self.add_event("offline", text, did)

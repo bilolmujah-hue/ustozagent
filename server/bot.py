@@ -20,7 +20,7 @@ from .hub import Hub
 log = logging.getLogger(__name__)
 
 BOT_COMMANDS = [
-    BotCommand(command="dars_boshla", description="Darsni boshlash"),
+    BotCommand(command="dars_boshla", description="Darsni boshlash: /dars_boshla yoki /dars_boshla 7-A"),
     BotCommand(command="dars_tugat", description="Darsni tugatish"),
     BotCommand(command="holat", description="Qurilmalar holati"),
     BotCommand(command="blokla", description="Bloklash: /blokla ism"),
@@ -120,8 +120,9 @@ def build_router(hub: Hub, settings: Settings, web_auth=None) -> Router:
         await m.answer(BROWSER_HINT, reply_markup=kb)
 
     @router.message(Command("dars_boshla"))
-    async def lesson_start(m: Message) -> None:
-        await m.answer(await cmd.start_lesson_command(hub, m.from_user.full_name), reply_markup=_panel_kb(settings))
+    async def lesson_start(m: Message, command: CommandObject) -> None:
+        text = await cmd.start_lesson_command(hub, m.from_user.full_name, command.args or "")
+        await m.answer(text, reply_markup=_panel_kb(settings))
 
     @router.message(Command("ulashish_toxtat"))
     async def share_stop(m: Message) -> None:
