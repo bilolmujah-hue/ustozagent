@@ -144,11 +144,11 @@ async def scenario(base: str, ws_base: str, restart_server) -> None:
     tasks += [asyncio.create_task(cn.run_forever()), asyncio.create_task(cb.run_forever())]
     await wait_for(lambda: cn.pending and cb.pending, 8, "kutilayotgan agentlar ulanmadi")
     await wait_for(lambda: len(t.state.get("pending", [])) == 2, 3, "panelda kutilayotganlar ko'rinmadi")
-    await t.send(type="lock_all")
+    await t.send(type="lock_all", confirm=True)
     await asyncio.sleep(2)
     assert not pn.lesson and not pn.locked and pn.grabs == 0, "tasdiqlanmagan agent buyruq oldi"
     assert not t.frames_since(t0, device_id=new["device_id"])
-    await t.send(type="unlock_all")
+    await t.send(type="unlock_all", confirm=True)
     ok("kutilayotgan qurilma: dars/bloklash/kadr yo'q, panelda «Kutilayotganlar» da 2 ta")
     t5 = time.monotonic()
     await t.send(type="approve", device_id=new["device_id"])
@@ -257,7 +257,7 @@ async def scenario(base: str, ws_base: str, restart_server) -> None:
        else "panel qayta ochildi: thumb")
 
     # bloklash + qayta ulanishda saqlanishi
-    await t.send(type="lock", device_id=target)
+    await t.send(type="lock", device_ids=[target])
     await wait_for(lambda: plat0.locked, 3, "agent bloklanmadi")
     ok("bloklash: agent bloklandi")
     client0.stop()
@@ -270,9 +270,21 @@ async def scenario(base: str, ws_base: str, restart_server) -> None:
     await wait_for(lambda: plat0b.locked and plat0b.lesson, 8, "qayta ulanganda bloklash tiklanmadi")
     ok("agent qayta ishga tushdi: server bloklangan dedi → darhol qayta bloklandi")
 
-    await t.send(type="lock_all")
+    # tanlab bloklash: faqat ro'yxatdagilar; ro'yxatsiz buyruq hech kimga ta'sir qilmaydi
+    await t.send(type="unlock", device_ids=[target])
+    await wait_for(lambda: not plat0b.locked, 3, "ochilmadi")
+    await t.send(type="lock", device_ids=[ids[1], ids[3]])
+    await wait_for(lambda: agents[1][0].locked and agents[3][0].locked, 3, "tanlanganlar bloklanmadi")
+    await t.send(type="lock")
+    await t.send(type="lock_all")  # tasdiqsiz — rad etiladi
+    await asyncio.sleep(1)
+    assert not plat0b.locked and not agents[2][0].locked and not agents[4][0].locked, "tanlanmagan bloklandi"
+    assert "Hech kim tanlanmagan" in t.errors and "Tasdiq kerak" in t.errors
+    ok("tanlab bloklash: faqat 2 ta tanlangan; ro'yxatsiz / tasdiqsiz buyruq hech kimga ta'sir qilmadi")
+
+    await t.send(type="lock_all", confirm=True)
     await wait_for(lambda: all(p.locked for p, _ in agents[1:]), 3, "hammasi bloklanmadi")
-    await t.send(type="unlock_all")
+    await t.send(type="unlock_all", confirm=True)
     await wait_for(lambda: not any(p.locked for p, _ in agents[1:]) and not plat0b.locked, 3, "hammasi ochilmadi")
     ok("hammasini blokla / hammasini och ishladi")
 
@@ -286,7 +298,7 @@ async def scenario(base: str, ws_base: str, restart_server) -> None:
     ok(f"offline alert: «{ev['text']}»")
 
     # server dars o'rtasida qayta ishga tushdi (Railway redeploy) → dars va bloklash tiklanadi
-    await t.send(type="lock", device_id=ids[2])
+    await t.send(type="lock", device_ids=[ids[2]])
     await wait_for(lambda: agents[2][0].locked, 3, "bloklanmadi")
     await t.close()
     await asyncio.to_thread(restart_server)

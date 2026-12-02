@@ -20,15 +20,6 @@ class Peer(Protocol):
     def send_json(self, msg: dict) -> None: ...
     def send_frame(self, data: bytes) -> bool: ...
     def send_share(self, data: bytes) -> None: ...
-    def send_share(self, data: bytes) -> None:
-        if self.closed:
-            return
-        if self._share is not None:
-            self.dropped_frames += 1  # hali yuborilmagan eski kadr — yangisi bilan almashtiriladi
-        else:
-            self.queue.put_nowait(("share",))
-        self._share = data
-
     def close(self, code: int = 1000, reason: str = "") -> None: ...
 
 

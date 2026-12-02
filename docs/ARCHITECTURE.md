@@ -108,8 +108,9 @@ Yopilish kodlari: `4401` auth xato / revoke, `4408` heartbeat timeout, `4409` bo
 | S→T | `frames_clear` | — | Dars tugadi — thumbnail larni tozalash |
 | S→T | *binary* | header + JPEG | Kadr (`thumb` hammaga, `big` faqat ko'rayotganga) |
 | T→S | `lesson_start` / `lesson_stop` | — | Dars boshlash/tugatish |
-| T→S | `lock` / `unlock` | `device_id` | Bitta qurilma |
-| T→S | `lock_all` / `unlock_all` | — | Hammasi |
+| T→S | `lock` / `unlock` | `device_ids: [int]` (eski: `device_id`) | **Faqat ro'yxatdagilar.** Ro'yxat yo'q/bo'sh/noto'g'ri → `error "Hech kim tanlanmagan"`, hech kimga ta'sir yo'q |
+| T→S | `lock_all` / `unlock_all` | `confirm: true` | Hammasi; `confirm` siz rad etiladi ("Tasdiq kerak") — panel avval "N ta notebook bloklansinmi?" deb so'raydi |
+| S→T | `done` | `message` | Amal bajarildi (toast): "Aliyev Vali bloklandi", "3 ta notebook bloklandi" |
 | T→S | `view` | `device_id` yoki `null` | Katta ko'rinish ochish/yopish |
 | T→S | `ping` | — | Har 15 s; server `pong` qaytaradi |
 | S→T | `error` | `message` | Masalan, "Dars boshlanmagan" |
@@ -272,7 +273,7 @@ Binary kadr `kind=3` (`KIND_SHARE`), `device_id=0`, ≤600 KB. Bitta vaqtda bitt
 
 | Yo'nalish | `type` | Maydonlar | Ma'nosi |
 |---|---|---|---|
-| T→S | `share_start` | `targets: "all" \| [device_id]`, `thumbs` | Boshlash (davom etayotganda — maqsadlarni yangilash) |
+| T→S | `share_start` | `targets: "all" \| [device_id]` (majburiy), `thumbs` | Boshlash (davom etayotganda — maqsadlarni yangilash). `targets` yo'q → rad |
 | T→S | `share_stop` / `share_thumbs` | — / `on` | To'xtatish / ulashish paytida thumbnail yoqish |
 | T→S | *binary* | header(kind=3) + JPEG | Ekran kadri (faqat o'zgarganda) |
 | S→T | `state.share` | `active, mine, owner, targets, thumbs, started_at, online, viewers` | Panel holati |

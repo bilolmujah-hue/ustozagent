@@ -53,6 +53,7 @@
       <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="17" rx="2.5"/><path d="M8 2.5v4M16 2.5v4M3 10h18"/></symbol>
       <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></symbol>
       <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></symbol>
+      <symbol id="i-check-all" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6"/></symbol>
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
     </defs>
   </svg>
@@ -80,6 +81,7 @@
       </div>
       <span class="grow"></span>
       <div class="toolbar">
+        <button id="btn-select" class="icon-btn" title="Tanlash (Ctrl+A — hammasi)" aria-label="Tanlash rejimi" aria-pressed="false" hidden><svg class="i"><use href="#i-check-all"/></svg></button>
         <button id="btn-invite" class="icon-btn" title="O'quvchi qo'shish" aria-label="O'quvchi qo'shish"><svg class="i"><use href="#i-user-plus"/></svg></button>
         <button id="btn-feed" class="icon-btn feed-toggle" title="Ogohlantirishlar" aria-label="Ogohlantirishlar">
           <svg class="i"><use href="#i-bell"/></svg><span id="feed-count" class="count" hidden>0</span></button>
@@ -181,6 +183,17 @@
         <button id="viewer-lock-btn" class="btn btn-danger"><svg class="i"><use href="#i-lock"/></svg><span>Bloklash</span></button>
       </div>
     </div>
+  </div>
+
+  <!-- Tanlanganlar bilan amallar (suzuvchi panel) -->
+  <div id="selbar" class="selbar" role="toolbar" aria-label="Tanlanganlar bilan amallar" hidden>
+    <span class="selbar-count" aria-live="polite"><b id="sel-count">0</b> ta tanlandi</span>
+    <button id="sel-all" class="btn btn-ghost btn-sm"><svg class="i"><use href="#i-check-all"/></svg><span>Hammasini tanlash</span></button>
+    <span class="selbar-sep" aria-hidden="true"></span>
+    <button id="sel-lock" class="btn btn-sm btn-danger"><svg class="i"><use href="#i-lock"/></svg><span>Blokla</span></button>
+    <button id="sel-unlock" class="btn btn-sm"><svg class="i"><use href="#i-unlock"/></svg><span>Och</span></button>
+    <button id="sel-share" class="btn btn-sm"><svg class="i"><use href="#i-cast"/></svg><span>Ekranimni ko'rsat</span></button>
+    <button id="sel-clear" class="icon-btn" title="Tanlovni bekor qilish (Esc)" aria-label="Tanlovni bekor qilish"><svg class="i"><use href="#i-x"/></svg></button>
   </div>
 
   <div id="backdrop" class="backdrop" hidden></div>

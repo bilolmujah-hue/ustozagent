@@ -272,6 +272,35 @@ button:focus:not(:focus-visible) { outline: none; }
 .sk-line { height: 10px; border-radius: 6px; background: var(--skeleton); }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
+/* ---------- tanlash */
+.card-check { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center;
+  border: 1.5px solid rgba(255, 255, 255, .85); background: rgba(10, 12, 18, .35); color: transparent; cursor: pointer;
+  backdrop-filter: blur(6px); opacity: 0; transform: scale(.9); transition: opacity var(--t-fast), transform var(--t-fast) var(--ease), background var(--t-fast); }
+.card-check .i { width: 15px; height: 15px; stroke-width: 3; }
+.card:hover .card-check, .grid.is-selecting .card-check { opacity: 1; transform: none; }
+.card.is-selected .card-check { background: var(--accent); border-color: var(--accent); color: #fff; opacity: 1; transform: none; }
+.card.is-selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
+.grid.is-selecting .card-media { cursor: pointer; }
+.grid.is-selecting .card:not(.is-selected) .card-media img { opacity: .82; }
+.icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.selbar { position: fixed; z-index: 50; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 16px; border-radius: var(--r-lg); max-width: calc(100vw - 24px);
+  background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-lg); animation: selbar-in var(--t) var(--ease); }
+@keyframes selbar-in { from { transform: translate(-50%, 12px); opacity: 0; } }
+.selbar-count { font-weight: 600; white-space: nowrap; margin-right: 4px; font-variant-numeric: tabular-nums; }
+.selbar-sep { width: 1px; align-self: stretch; margin: 6px 4px; background: var(--border); }
+body.has-selbar .content { padding-bottom: 96px; }
+body.has-selbar .toasts { bottom: 92px; }
+@media (max-width: 759px) {
+  .selbar { left: 8px; right: 8px; transform: none; padding: 6px; gap: 4px; overflow-x: auto; scrollbar-width: none; animation-name: selbar-up; }
+  @keyframes selbar-up { from { transform: translateY(12px); opacity: 0; } }
+  .selbar .btn { padding: 0 10px; flex: none; }
+  .selbar .btn span { display: none; }
+  #sel-lock span, #sel-unlock span { display: inline; }
+  .selbar-count { margin: 0 6px; }
+  .card-check { width: 28px; height: 28px; }
+}
+
 /* ---------- bo'sh holat */
 .empty { max-width: 560px; margin: 6vh auto 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 0 8px; animation: rise var(--t-slow) var(--ease); }
 .empty h2 { font-size: 22px; letter-spacing: -.02em; }

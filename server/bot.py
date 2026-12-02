@@ -147,11 +147,21 @@ def build_router(hub: Hub, settings: Settings, web_auth=None) -> Router:
 
     @router.message(Command("hammasini_blokla"))
     async def lock_all(m: Message) -> None:
-        await m.answer(cmd.lock_all_command(hub, True))
+        r = cmd.lock_all_prompt(hub, True)  # tasdiq so'raladi
+        await m.answer(r.text, reply_markup=_kb(r.buttons))
 
     @router.message(Command("hammasini_och"))
     async def unlock_all(m: Message) -> None:
-        await m.answer(cmd.lock_all_command(hub, False))
+        r = cmd.lock_all_prompt(hub, False)
+        await m.answer(r.text, reply_markup=_kb(r.buttons))
+
+    @router.callback_query(F.data.regexp(r"^(lockall|unlockall):(yes|no)$"))
+    async def cb_lock_all(c: CallbackQuery) -> None:
+        action, answer = c.data.split(":")
+        text = cmd.lock_all_command(hub, action == "lockall") if answer == "yes" else "Bekor qilindi"
+        await c.answer(text[:190])
+        with contextlib.suppress(Exception):
+            await c.message.edit_text(f"{c.message.text}\n→ {text}", reply_markup=None)
 
     @router.callback_query(F.data.regexp(r"^(lock|unlock):\d+$"))
     async def cb_lock(c: CallbackQuery) -> None:

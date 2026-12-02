@@ -29,6 +29,7 @@ MAX_RATE_VIOLATIONS = 200
 POLICY_MAX_ITEMS = 200
 POLICY_ITEM_MAX_LEN = 64
 MAX_PENDING = 40                 # bir vaqtda kutilayotgan so'rovlar (spamdan himoya)
+MAX_IDS = 200                    # bitta buyruqdagi device_ids chegarasi
 PENDING_TTL_S = 24 * 3600        # tasdiqlanmagan so'rov 24 soatdan keyin o'chiriladi
 
 
@@ -74,6 +75,20 @@ class ShareState:
     bytes_in: int = 0
     showing: set[int] = field(default_factory=set)  # oynani ko'rsatayotganini tasdiqlagan agentlar
     bucket: TokenBucket = field(default_factory=lambda: TokenBucket(6, 12))
+
+
+def parse_ids(msg: dict) -> list[int] | None:
+    """Buyruqdagi qurilmalar ro'yxati: `device_ids: [int, ...]` (yoki eski `device_id: int`).
+    Ro'yxat yo'q / bo'sh / noto'g'ri bo'lsa None — bunday buyruq HECH KIMGA ta'sir qilmaydi
+    (jim holatda "hammaga" degan xatti-harakat yo'q)."""
+    raw = msg.get("device_ids")
+    if raw is None and "device_id" in msg:
+        raw = [msg.get("device_id")]
+    if not isinstance(raw, list) or not raw or len(raw) > MAX_IDS:
+        return None
+    if not all(isinstance(x, int) and not isinstance(x, bool) for x in raw):
+        return None
+    return list(dict.fromkeys(raw))
 
 
 def normalize_name(name: str) -> str:
@@ -502,9 +517,18 @@ class Hub:
             if not await self.stop_lesson("teacher"):
                 err = "Dars boshlanmagan"
         elif kind in ("lock", "unlock"):
-            err = self.set_locked(msg.get("device_id"), kind == "lock")
+            ids = parse_ids(msg)
+            count, err = self.set_locked_many(ids or [], kind == "lock")
+            if not err:
+                who = self.name_of(ids[0]) if count == 1 and ids and len(ids) == 1 else f"{count} ta notebook"
+                self._done(ts, f"{who} " + ("bloklandi" if kind == "lock" else "ochildi"))
         elif kind in ("lock_all", "unlock_all"):
-            err = self.set_locked_all(kind == "lock_all")[1]
+            if msg.get("confirm") is not True:  # xavfli amal: panel tasdiq so'ragandan keyingina
+                err = "Tasdiq kerak"
+            else:
+                count, err = self.set_locked_all(kind == "lock_all")
+                if not err:
+                    self._done(ts, f"Hammasi {'bloklandi' if kind == 'lock_all' else 'ochildi'} ({count} ta)")
         elif kind == "approve":
             err = await self.approve_device(msg.get("device_id"))
         elif kind == "reject":
@@ -522,6 +546,11 @@ class Hub:
             err = self.set_share_thumbs(ts, bool(msg.get("on")))
         if err:
             ts.peer.send_json({"type": "error", "message": err})
+
+    @staticmethod
+    def _done(ts: TeacherSession, message: str) -> None:
+        """Amal bajarildi — panelda qisqa xabar (toast)."""
+        ts.peer.send_json({"type": "done", "message": message})
 
     # ------------------------------------------------------------------ dars va bloklash
     async def start_lesson(self, by: str = "") -> bool:
@@ -579,27 +608,21 @@ class Hub:
         return True
 
     def set_locked(self, device_id, locked: bool) -> str | None:
-        """Xato bo'lsa matn qaytaradi."""
-        if not self.lesson_active:
-            return "Dars boshlanmagan"
-        if not isinstance(device_id, int) or device_id not in self.devices:
-            return "Qurilma topilmadi"
-        if locked:
-            self.locked.add(device_id)
-        else:
-            self.locked.discard(device_id)
-        s = self.agents.get(device_id)
-        if s:
-            s.peer.send_json({"type": "lock", "locked": locked})
-        self.broadcast_state()
-        self._save_live()
-        return None
+        """Bitta qurilma. Xato bo'lsa matn qaytaradi."""
+        if not isinstance(device_id, int) or isinstance(device_id, bool):
+            return "Qurilma topilmadi" if self.lesson_active else "Dars boshlanmagan"
+        return self.set_locked_many([device_id], locked)[1]
 
-    def set_locked_all(self, locked: bool) -> tuple[int, str | None]:
+    def set_locked_many(self, ids: list[int], locked: bool) -> tuple[int, str | None]:
+        """Faqat ro'yxatdagi qurilmalar. Bo'sh ro'yxat — hech narsa qilinmaydi (xato)."""
         if not self.lesson_active:
             return 0, "Dars boshlanmagan"
-        ids = list(self.devices)
-        for did in ids:
+        if not ids:
+            return 0, "Hech kim tanlanmagan"
+        valid = [d for d in ids if d in self.devices]
+        if not valid:
+            return 0, "Qurilma topilmadi"
+        for did in valid:
             if locked:
                 self.locked.add(did)
             else:
@@ -609,7 +632,15 @@ class Hub:
                 s.peer.send_json({"type": "lock", "locked": locked})
         self.broadcast_state()
         self._save_live()
-        return len(ids), None
+        return len(valid), None
+
+    def set_locked_all(self, locked: bool) -> tuple[int, str | None]:
+        """Hammasi (panel tasdiq so'raydi, bot — alohida buyruq)."""
+        if not self.lesson_active:
+            return 0, "Dars boshlanmagan"
+        if not self.devices:
+            return 0, None
+        return self.set_locked_many(list(self.devices), locked)
 
     # ------------------------------------------------------------------ ustoz ekranini ulashish
     def share_targets(self, device_id: int) -> bool:
@@ -644,7 +675,7 @@ class Hub:
             return "Avval darsni boshlang"
         if self.share and self.share.owner is not ts:
             return f"{self.share.owner.teacher.name} ekranini ulashmoqda"
-        if targets in (None, "all"):
+        if targets == "all":  # aniq "all" kerak: maqsadsiz buyruq hech kimga ko'rsatmaydi
             new_targets = None
         elif isinstance(targets, list) and all(isinstance(x, int) for x in targets):
             new_targets = {x for x in targets if x in self.devices}

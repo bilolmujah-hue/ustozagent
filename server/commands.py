@@ -58,6 +58,20 @@ def lock_command(hub: Hub, query: str, locked: bool) -> Reply:
     return Reply("Bir nechta mos keldi, tanlang:", [[(f"{icon} {hub.name_of(i)}", f"{action}:{i}")] for i in ids[:40]])
 
 
+def lock_all_prompt(hub: Hub, locked: bool) -> Reply:
+    """/hammasini_blokla, /hammasini_och — xavfli amal: avval tasdiq so'raladi."""
+    if not hub.lesson_active:
+        return Reply("Dars boshlanmagan. Avval /dars_boshla")
+    count = len(hub.devices)
+    if not count:
+        return Reply("Qurilma yo'q.")
+    if locked:
+        return Reply(f"{count} ta notebook bloklansinmi?",
+                     [[("🔒 Ha, hammasini bloklash", "lockall:yes"), ("Bekor qilish", "lockall:no")]])
+    return Reply(f"{count} ta notebook ochilsinmi?",
+                 [[("🔓 Ha, hammasini ochish", "unlockall:yes"), ("Bekor qilish", "unlockall:no")]])
+
+
 def lock_all_command(hub: Hub, locked: bool) -> str:
     count, err = hub.set_locked_all(locked)
     if err:

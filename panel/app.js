@@ -23,6 +23,9 @@
   let events = [], unseen = 0;
   let draftPolicy = null;
   let openSheetId = null;
+  // tanlash: Ctrl/Shift + bosish, checkbox, telefonda uzoq bosish. Tanlov bo'lsa oddiy bosish ham tanlaydi.
+  const selected = new Set();
+  let selectMode = false, anchorId = null, suppressClick = false;
 
   // ------------------------------------------------------------ yordamchilar
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -130,6 +133,7 @@
         break;
       }
       case "frames_clear": clearThumbs(); render(); break;
+      case "done": toast(msg.message, "ok"); break;
       case "error":
         if (msg.fatal) showFatal(msg.reason === "logout" ? "logout" : "denied");
         else toast(msg.message, "error");
@@ -190,7 +194,9 @@
     $("empty").hidden = !(devs.length === 0 && state.pending.length === 0);
     $("idle").hidden = active || devs.length === 0;
     $("grid").hidden = !active;
-    renderPending(); renderIdle(); renderGrid(); renderViewer(); renderTimer(); renderShare();
+    $("btn-select").hidden = !active || !devs.length;
+    if (!active && isSelecting()) { selected.clear(); selectMode = false; }
+    renderPending(); renderIdle(); renderSelection(); renderViewer(); renderTimer(); renderShare();
     if (openSheetId === "settings") { renderPolicy(); renderStudents(); }
     if (openSheetId === "share-sheet") renderSharePick(false);
   }
@@ -253,8 +259,17 @@
     const ph = el("div", "card-ph");
     const status = el("div", "card-status");
     const veil = el("div", "lock-veil"); const vs = el("span"); vs.append(icon("lock")); veil.append(vs);
+    const check = el("span", "card-check"); check.setAttribute("role", "checkbox"); check.setAttribute("aria-checked", "false");
+    check.append(icon("check"));
     media.append(img, ph, veil, status);
-    media.addEventListener("click", () => openViewer(d.id));
+    media.addEventListener("click", (e) => {
+      if (suppressClick) { suppressClick = false; return; }
+      if (e.shiftKey) { e.preventDefault(); selectRange(d.id); return; }
+      if (e.ctrlKey || e.metaKey || isSelecting()) { toggleSelect(d.id); return; }
+      openViewer(d.id);
+    });
+    check.addEventListener("click", (e) => { e.stopPropagation(); if (e.shiftKey) selectRange(d.id); else toggleSelect(d.id); });
+    longPress(media, () => { toggleSelect(d.id, true); haptic("medium"); });
     const foot = el("div", "card-foot");
     const who = el("div", "card-who");
     const name = el("span", "card-name"), sub = el("span", "card-sub");
@@ -263,8 +278,8 @@
     lock.type = "button";
     lock.addEventListener("click", (e) => { e.stopPropagation(); toggleLock(d.id); });
     foot.append(who, lock);
-    root.append(media, foot);
-    return { root, media, img, ph, status, veil, name, sub, lock, key: "" };
+    root.append(media, check, foot);
+    return { root, media, img, ph, status, veil, name, sub, lock, check, key: "" };
   }
 
   function badge(cls, iconName, text) {
@@ -311,8 +326,14 @@
         if (!d.online) { c.ph.append(icon("wifi-off"), el("span", null, "Offline")); }
         if (!hasImg) { c.img.classList.remove("has"); }
       }
+      const sel = selected.has(d.id);
+      c.root.classList.toggle("is-selected", sel);
+      c.check.setAttribute("aria-checked", String(sel));
+      c.check.setAttribute("aria-label", `${d.name} — tanlash`);
       if (grid.children[i] !== c.root) grid.insertBefore(c.root, grid.children[i] || null);  // tartib
     });
+    grid.classList.toggle("is-selecting", isSelecting());
+    for (const id of [...selected]) if (!seen.has(id)) selected.delete(id);
     for (const [id, c] of cards) {
       if (!seen.has(id)) {
         c.root.remove(); cards.delete(id);
@@ -392,7 +413,7 @@
     const d = deviceById(id); if (!d) return;
     if (!state.lesson.active) { toast("Avval darsni boshlang", "warn"); return; }
     haptic(d.locked ? "light" : "heavy");
-    send({ type: d.locked ? "unlock" : "lock", device_id: id });
+    send({ type: d.locked ? "unlock" : "lock", device_ids: [id] });  // faqat shu bitta o'quvchi
   }
   async function lessonToggle() {
     if (state.lesson.active) {
@@ -404,20 +425,91 @@
   $("btn-lesson").addEventListener("click", lessonToggle);
   $("btn-lesson-empty").addEventListener("click", lessonToggle);
   $("btn-lock-all").addEventListener("click", async () => {
-    if (await confirmBox("Hamma notebookni bloklaysizmi?")) { send({ type: "lock_all" }); haptic("heavy"); }
+    const n = state.devices.length;
+    if (await confirmBox(`${n} ta notebook bloklansinmi?`)) { send({ type: "lock_all", confirm: true }); haptic("heavy"); }
   });
-  $("btn-unlock-all").addEventListener("click", () => send({ type: "unlock_all" }));
+  $("btn-unlock-all").addEventListener("click", async () => {
+    const n = state.devices.length;
+    if (await confirmBox(`${n} ta notebook ochilsinmi?`)) send({ type: "unlock_all", confirm: true });
+  });
   $("viewer-close").addEventListener("click", () => closeViewer());
   $("viewer-prev").addEventListener("click", () => stepViewer(-1));
   $("viewer-next").addEventListener("click", () => stepViewer(1));
   $("viewer").addEventListener("click", (e) => { if (e.target.id === "viewer") closeViewer(); });
   $("viewer-lock-btn").addEventListener("click", () => viewing !== null && toggleLock(viewing));
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { if (viewing !== null) closeViewer(); else closeSheets(); }
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || "");
+    if (e.key === "Escape") {
+      if (viewing !== null) closeViewer();
+      else if (openSheetId) closeSheets();
+      else if (isSelecting()) clearSelection();
+    }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && !typing && viewing === null && !openSheetId && state.lesson.active) {
+      e.preventDefault(); selectAll();
+    }
     else if (viewing !== null && e.key === "ArrowLeft") { e.preventDefault(); stepViewer(-1); }
     else if (viewing !== null && e.key === "ArrowRight") { e.preventDefault(); stepViewer(1); }
   });
   if (isTelegram && tg.BackButton) tg.BackButton.onClick(() => { if (viewing !== null) closeViewer(); else closeSheets(); });
+
+  // ------------------------------------------------------------ tanlash
+  const isSelecting = () => selectMode || selected.size > 0;
+  const visibleOrder = () => state.devices.map((d) => d.id);
+  function toggleSelect(id, force) {
+    const on = force === undefined ? !selected.has(id) : force;
+    if (on) selected.add(id); else selected.delete(id);
+    anchorId = id;
+    renderSelection();
+  }
+  function selectRange(id) {
+    const order = visibleOrder();
+    const a = order.indexOf(anchorId), b = order.indexOf(id);
+    if (a < 0 || b < 0) { toggleSelect(id, true); return; }
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) selected.add(order[i]);
+    renderSelection();
+  }
+  function selectAll() { for (const id of visibleOrder()) selected.add(id); selectMode = true; renderSelection(); }
+  function clearSelection() { selected.clear(); selectMode = false; anchorId = null; renderSelection(); }
+  function selectedDevices() { return state.devices.filter((d) => selected.has(d.id)); }
+  function renderSelection() {
+    renderGrid();
+    const n = selected.size, bar = $("selbar");
+    const show = isSelecting() && state.lesson.active;
+    if (bar.hidden === show) bar.hidden = !show;
+    document.body.classList.toggle("has-selbar", show);
+    $("sel-count").textContent = n;
+    const devs = selectedDevices();
+    $("sel-lock").disabled = !devs.some((d) => !d.locked);
+    $("sel-unlock").disabled = !devs.some((d) => d.locked);
+    $("sel-share").disabled = !n || (state.share.active && !state.share.mine);
+    const all = n > 0 && n === state.devices.length;
+    setBtn($("sel-all"), all ? "x" : "check-all", all ? "Tanlovni bekor qilish" : "Hammasini tanlash");
+    $("btn-select").setAttribute("aria-pressed", String(isSelecting()));
+  }
+  function longPress(node, fn) {
+    let timer = null, x = 0, y = 0;
+    const cancel = () => { clearTimeout(timer); timer = null; };
+    node.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse") return;  // sichqonchada Ctrl/Shift bor
+      x = e.clientX; y = e.clientY; cancel();
+      timer = setTimeout(() => { timer = null; suppressClick = true; fn(); }, 450);
+    });
+    node.addEventListener("pointermove", (e) => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 10) cancel(); });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((t) => node.addEventListener(t, cancel));
+    node.addEventListener("contextmenu", (e) => { if (suppressClick) e.preventDefault(); });
+  }
+  function lockSelected(locked) {
+    const ids = selectedDevices().filter((d) => d.locked !== locked).map((d) => d.id);
+    if (!ids.length) return;
+    haptic(locked ? "heavy" : "light");
+    send({ type: locked ? "lock" : "unlock", device_ids: ids });
+  }
+  $("sel-lock").addEventListener("click", () => lockSelected(true));
+  $("sel-unlock").addEventListener("click", () => lockSelected(false));
+  $("sel-clear").addEventListener("click", clearSelection);
+  $("sel-all").addEventListener("click", () => (selected.size === state.devices.length ? clearSelection() : selectAll()));
+  $("btn-select").addEventListener("click", () => { if (isSelecting()) clearSelection(); else { selectMode = true; renderSelection(); } });
+  $("sel-share").addEventListener("click", () => openShareSheet([...selected]));
 
   // ------------------------------------------------------------ lenta
   const FEED_ICON = { alert: "alert", offline: "wifi-off", online: "wifi", lesson: "clock", pending: "inbox",
@@ -602,9 +694,9 @@
     $("share-thumbs-wrap").hidden = !sh.mine;
     $("share-stop").hidden = !sh.mine;
   }
-  function renderSharePick(reset) {
+  function renderSharePick(reset, preset) {
     const ul = $("share-pick");
-    const checked = reset ? new Set() : new Set([...ul.querySelectorAll("input:checked")].map((c) => Number(c.value)));
+    const checked = preset ? new Set(preset) : reset ? new Set() : new Set([...ul.querySelectorAll("input:checked")].map((c) => Number(c.value)));
     ul.replaceChildren();
     for (const d of state.devices) {
       const li = el("li");
@@ -615,16 +707,20 @@
       li.appendChild(lab); ul.appendChild(li);
     }
   }
-  $("btn-share").addEventListener("click", () => {
+  $("btn-share").addEventListener("click", () => openShareSheet(null));
+  function openShareSheet(ids) {
     openSheet("share-sheet");
+    const some = !!(ids && ids.length);
+    document.querySelector(`input[name=share-to][value=${some ? "some" : "all"}]`).checked = true;
+    $("share-pick").hidden = !some;
     $("share-tg").hidden = canShare;
     $("share-form").hidden = !canShare;
     if (!canShare && !isTelegram) {
       $("share-tg-text").textContent = "Bu brauzer ekran ulashishni qo'llamaydi. Panelni kompyuterda Chrome yoki Edge'da oching.";
       $("share-open-desktop").hidden = true;
     }
-    renderSharePick(true);
-  });
+    renderSharePick(true, some ? ids : null);
+  }
   document.querySelectorAll("input[name=share-to]").forEach((r) => r.addEventListener("change", () => {
     $("share-pick").hidden = document.querySelector("input[name=share-to]:checked").value !== "some";
   }));
