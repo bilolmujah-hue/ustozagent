@@ -103,7 +103,7 @@ Yopilish kodlari: `4401` auth xato / revoke, `4408` heartbeat timeout, `4409` bo
 |---|---|---|---|
 | T→S | `auth` | `init_data` | Birinchi xabar (Telegram `initData`) |
 | S→T | `state` | `lesson{active,started_at,ends_at}`, `devices[{id,name,online,locked,platform}]`, `policy`, `me` | To'liq holat (har o'zgarishda) |
-| S→T | `events` | `items[]` | Oxirgi 50 voqea (ulanganda) |
+| S→T | `events` | `items[]` | Oxirgi 100 voqea (ulanganda; panel bir xillarini guruhlaydi) |
 | S→T | `event` | `item{id,ts,device_id,kind,text}` | Yangi voqea/alert |
 | S→T | `frames_clear` | — | Dars tugadi — thumbnail larni tozalash |
 | S→T | *binary* | header + JPEG | Kadr (`thumb` hammaga, `big` faqat ko'rayotganga) |

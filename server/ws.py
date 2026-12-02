@@ -121,7 +121,7 @@ async def teacher_ws(ws: WebSocket) -> None:
             await ws.close(CLOSE_RATE if banned else CLOSE_AUTH, "auth")
         return
     peer = WsPeer(ws)
-    events = await hub.db.recent_events(50)
+    events = await hub.db.recent_events(100)
     session = hub.teacher_connected(peer, teacher, events)
     log.info("ustoz ulandi: %s", teacher.id)
     try:

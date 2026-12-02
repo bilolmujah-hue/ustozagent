@@ -266,6 +266,7 @@ class Hub:
             t.peer.send_json(msg)
 
     async def add_event(self, kind: str, text: str, device_id: int | None = None) -> dict:
+        """Panel lentasi uchun voqea. Matnda emoji yo'q — panel turiga qarab SVG ikon qo'yadi (Telegram'da emoji qoladi)."""
         ts = self.clock()
         event_id = await self.db.add_event(kind, text, device_id, ts)
         item = {"id": event_id, "ts": ts, "device_id": device_id, "kind": kind, "text": text}
@@ -287,7 +288,7 @@ class Hub:
             return device_id
         self.pending[device_id] = DeviceInfo(name, platform, now)
         self.broadcast_state()
-        await self.add_event("pending", f"📥 {name} ulanmoqchi ({self.hm(now)})", device_id)
+        await self.add_event("pending", f"{name} ulanmoqchi ({self.hm(now)})", device_id)
         request = getattr(self.notifier, "enroll_request", None)
         if request:
             self.alerts.spawn(request(device_id, name, platform, self.hm(now)))
@@ -315,7 +316,7 @@ class Hub:
             s.peer.send_json({"type": "approved", **self.welcome_payload(device_id)})
             self._share_to_new_agent(s)
         self.broadcast_state()
-        await self.add_event("enroll", f"✅ {info.name} qabul qilindi", device_id)
+        await self.add_event("enroll", f"{info.name} qabul qilindi", device_id)
         return None
 
     def _join_if_all(self, device_id: int) -> None:
@@ -334,7 +335,7 @@ class Hub:
         if s:
             s.peer.close(CLOSE_REJECTED, "rejected")
         self.broadcast_state()
-        await self.add_event("revoke", f"❌ {info.name} rad etildi", None)
+        await self.add_event("revoke", f"{info.name} rad etildi", None)
         return None
 
     async def rename_device(self, device_id: int, name: str) -> bool:
@@ -812,9 +813,9 @@ class Hub:
         self.broadcast_state()
         self._save_live()
         if reason == "auto":
-            text = (f"⏰ Dars avtomatik tugatildi ({self.settings.lesson_max_minutes} daqiqa o'tdi). "
+            text = (f"Dars avtomatik tugatildi ({self.settings.lesson_max_minutes} daqiqa o'tdi). "
                     "Barcha qurilmalar ochildi.")
-            self.alerts.spawn(self.notifier.info(text))
+            self.alerts.spawn(self.notifier.info("⏰ " + text))  # Telegram'da emoji, panel lentasida SVG ikon
         else:
             text = f"Dars tugadi ({self.hm()})" + (f", {unlocked} ta qurilma ochildi" if unlocked else "")
         await self.add_event("lesson", text)
@@ -910,7 +911,7 @@ class Hub:
         if self.share is None:
             self.share = ShareState(ts, new_targets, started_at=self.clock(), thumbs=thumbs)
             who = "hammaga" if new_targets is None else f"{len(new_targets)} ta o'quvchiga"
-            self.alerts.spawn(self.add_event("share", f"📺 {ts.teacher.name} ekranini ulashmoqda ({who})"))
+            self.alerts.spawn(self.add_event("share", f"{ts.teacher.name} ekranini ulashmoqda ({who})"))
         else:
             self.share.targets, self.share.thumbs = new_targets, thumbs
         after = set(self.share_target_ids())
@@ -937,7 +938,7 @@ class Hub:
         mins = max(1, round((self.clock() - sh.started_at) / 60))
         why = {"teacher_left": " (ustoz brauzeri uzildi)", "lesson_end": " (dars tugadi)",
                "bot": " (bot orqali to'xtatildi)"}.get(reason, "")
-        self.alerts.spawn(self.add_event("share", f"📺 Ekran ulashish tugadi — {mins} daq.{why}"))
+        self.alerts.spawn(self.add_event("share", f"Ekran ulashish tugadi — {mins} daq.{why}"))
         return True
 
     def set_share_thumbs(self, ts: TeacherSession, on: bool) -> str | None:

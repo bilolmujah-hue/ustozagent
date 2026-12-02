@@ -124,13 +124,13 @@
         if (resendView && viewing !== null) send({ type: "view", device_id: viewing }); // qayta ulanganda big tiklansin
         resendView = false;
         break;
-      case "events": events = msg.items.slice(-50); renderFeed(); break;
+      case "events": events = msg.items.slice(-100); renderFeed(); break;
       case "event": {
-        events.push(msg.item); if (events.length > 50) events.shift();
+        events.push(msg.item); if (events.length > 100) events.shift();
         const feedVisible = openSheetId === "feed" || matchMedia("(min-width: 1280px)").matches;
         if (!feedVisible && msg.item.kind !== "lesson") unseen++;
-        if (msg.item.kind === "alert" || msg.item.kind === "offline") { haptic("medium"); toast(msg.item.text, "warn"); }
-        else if (msg.item.kind === "pending") toast(msg.item.text, "info");
+        if (msg.item.kind === "alert" || msg.item.kind === "offline") { haptic("medium"); toast(splitText(msg.item).core, "warn"); }
+        else if (msg.item.kind === "pending") toast(stripEmoji(msg.item.text), "info");
         renderFeed();
         break;
       }
@@ -207,7 +207,7 @@
     $("sec-out-count").textContent = devs.length - members.length;
     $("btn-select").hidden = !active || !devs.length;
     if (!active && isSelecting()) { selected.clear(); selectMode = false; }
-    renderPending(); renderIdle(); renderSelection(); renderViewer(); renderTimer(); renderShare();
+    renderPending(); renderIdle(); renderSelection(); renderViewer(); renderTimer(); renderShare(); renderFeed();
     if (openSheetId === "settings") { renderPolicy(); renderStudents(); renderGroups(); }
     if (openSheetId === "lesson-sheet") renderLessonSheet(false);
   }
@@ -642,22 +642,94 @@
   });
 
   // ------------------------------------------------------------ lenta
+  // Bir xil voqealar guruhlanadi: "Firdavs: Telegram ochdi ×4 (09:24–09:26)". Filtr: hammasi / ilovalar / tizim.
   const FEED_ICON = { alert: "alert", offline: "wifi-off", online: "wifi", lesson: "clock", pending: "inbox",
     enroll: "check", revoke: "trash", share: "cast" };
+  const FEED_FILTERS = { all: () => true, apps: (e) => e.kind === "alert", system: (e) => e.kind !== "alert" };
+  const GROUP_GAP_S = 600;  // 10 daqiqadan uzoq tanaffus bo'lsa — yangi guruh
+  let feedFilter = "all";
+  try { if (FEED_FILTERS[localStorage.getItem("sn-feed")]) feedFilter = localStorage.getItem("sn-feed"); } catch (_) {}
+  const stripEmoji = (t) => String(t || "").replace(/[\p{Extended_Pictographic}\uFE0F\u200D]+\s*/gu, "").trim();
+  function splitText(ev) {
+    // "Ism: YouTube ochdi — «Cats - YouTube»" → asosiy + tafsilot; oxiridagi "(10:42)" vaqt olib tashlanadi
+    let t = stripEmoji(ev.text), detail = "";
+    const m = t.match(/^(.*?) — «(.*)»$/);
+    if (m) { t = m[1]; detail = m[2]; }
+    if (ev.kind === "offline" || ev.kind === "online" || ev.kind === "pending") t = t.replace(/\s*\(\d{1,2}:\d{2}\)$/, "");
+    return { core: t, detail };
+  }
+  function groupEvents(list) {
+    const groups = [], open = new Map();
+    for (const ev of list) {  // xronologik tartibda
+      const { core, detail } = splitText(ev);
+      const key = `${ev.kind}|${ev.device_id == null ? "" : ev.device_id}|${core}`;
+      const g = open.get(key);
+      if (g && ev.kind !== "lesson" && ev.ts - g.last <= GROUP_GAP_S) {
+        g.count++; g.last = ev.ts; g.ev = ev; if (detail) g.detail = detail;
+        continue;
+      }
+      const ng = { key, ev, core, detail, first: ev.ts, last: ev.ts, count: 1 };
+      groups.push(ng); open.set(key, ng);
+    }
+    return groups.sort((a, b) => b.last - a.last);
+  }
   function renderFeed() {
     const ul = $("feed-list"); ul.replaceChildren();
-    for (const ev of events.slice().reverse()) {
+    const counts = { all: events.length, apps: events.filter(FEED_FILTERS.apps).length };
+    counts.system = counts.all - counts.apps;
+    document.querySelectorAll("input[name=feed-filter]").forEach((r) => {
+      r.checked = r.value === feedFilter;
+      const c = r.parentElement.querySelector(".seg-count"); if (c) c.textContent = counts[r.value] || "";
+    });
+    const groups = groupEvents(events.filter(FEED_FILTERS[feedFilter]));
+    for (const g of groups) {
+      const ev = g.ev, d = ev.device_id != null ? deviceById(ev.device_id) : null;
       const li = el("li", "feed-item k-" + ev.kind);
+      const row = el(d ? "button" : "div", "feed-row");
+      if (d) {
+        row.type = "button";
+        row.title = d.in_lesson ? `${d.name} — ekranini ochish` : `${d.name} — kartasini ko'rsatish`;
+        row.addEventListener("click", () => openFromFeed(d.id));
+      }
       const ic = el("span", "feed-ic"); ic.append(icon(FEED_ICON[ev.kind] || "bell"));
-      const body = el("div");
-      body.append(el("div", "feed-text", ev.text), el("time", "feed-time", hm(ev.ts)));
-      li.append(ic, body);
+      const body = el("div", "feed-body");
+      const line = el("div", "feed-text");
+      line.append(document.createTextNode(g.core));
+      if (g.count > 1) line.append(el("span", "feed-x", "×" + g.count));
+      body.append(line);
+      if (g.detail) body.append(el("div", "feed-detail", g.detail));
+      const time = g.count > 1 && hm(g.first) !== hm(g.last) ? `${hm(g.first)}–${hm(g.last)}` : hm(g.last);
+      body.append(el("time", "feed-time", time));
+      row.append(ic, body);
+      li.append(row);
+      if (d && ev.kind === "alert" && state.lesson.active && d.in_lesson) {  // tezkor: shu yerdan bloklash
+        const b = el("button", "feed-lock" + (d.locked ? " is-locked" : "")); b.type = "button";
+        b.append(icon(d.locked ? "unlock" : "lock"));
+        b.title = d.locked ? "Ochish" : "Bloklash"; b.setAttribute("aria-label", `${d.name} — ${b.title.toLowerCase()}`);
+        b.addEventListener("click", () => toggleLock(d.id));
+        li.append(b);
+      }
       ul.appendChild(li);
     }
-    if (!events.length) ul.appendChild(el("li", "feed-empty", "Hozircha voqea yo'q"));
+    if (!groups.length) ul.appendChild(el("li", "feed-empty", feedFilter === "apps" ? "Taqiqlangan ilova ochilmagan" : "Hozircha voqea yo'q"));
     const cnt = $("feed-count"); cnt.textContent = unseen > 9 ? "9+" : String(unseen);
     cnt.hidden = unseen === 0;
   }
+  function openFromFeed(id) {
+    const d = deviceById(id); if (!d) return;
+    if (openSheetId === "feed") closeSheets();
+    if (state.lesson.active && d.in_lesson) { openViewer(id); return; }
+    const c = cards.get(id);
+    if (c && !c.root.closest("[hidden]")) {
+      c.root.scrollIntoView({ block: "center", behavior: "smooth" });
+      c.root.classList.remove("flash"); void c.root.offsetWidth; c.root.classList.add("flash");
+    } else toast(`${d.name}: dars boshlanmagan yoki darsda emas`, "info");
+  }
+  document.querySelectorAll("input[name=feed-filter]").forEach((r) => r.addEventListener("change", () => {
+    feedFilter = r.value;
+    try { localStorage.setItem("sn-feed", feedFilter); } catch (_) {}
+    renderFeed();
+  }));
 
   // ------------------------------------------------------------ varaqlar (sheet)
   function openSheet(id) {
