@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="uz" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A · Command center — Sinf nazorat</title>
+<style>
+@font-face { font-family: "Inter"; font-weight: 100 900; src: url(../../panel/fonts/inter-latin-wght-normal.woff2) format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 100 900; src: url(../../panel/fonts/inter-latin-ext-wght-normal.woff2) format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF; }
+:root { --font: "Inter", system-ui, sans-serif; --r: 10px; --r-lg: 14px; --accent: #5E6AD2; --accent-2: #7C85E8; --t: 180ms cubic-bezier(.2,.8,.2,1); }
+[data-theme="dark"] {
+  --bg-0: #08090C; --bg-1: #0E1015; --bg-2: #14161D; --bg-3: #1B1E27; --line: #22252F; --line-2: #2E3240;
+  --tx-1: #EDEEF2; --tx-2: #A3A8B6; --tx-3: #6F7585; --accent-soft: rgba(94,106,210,.16); --accent-tx: #A5ADFF;
+  --ok: #4CC38A; --ok-soft: rgba(76,195,138,.14); --bad: #F2555A; --bad-soft: rgba(242,85,90,.14);
+  --warn: #F5B544; --warn-soft: rgba(245,181,68,.14); --live: #A78BFA; --live-soft: rgba(167,139,250,.16);
+  --shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 12px 32px rgba(0,0,0,.45); --thumb: #0B0D12;
+}
+[data-theme="light"] {
+  --bg-0: #F7F8FA; --bg-1: #FFFFFF; --bg-2: #F3F4F7; --bg-3: #EBEDF1; --line: #E6E8EC; --line-2: #D6D9E0;
+  --tx-1: #101218; --tx-2: #4E5462; --tx-3: #7D8392; --accent-soft: rgba(94,106,210,.1); --accent-tx: #4651BE;
+  --ok: #138A55; --ok-soft: rgba(19,138,85,.1); --bad: #D33A3F; --bad-soft: rgba(211,58,63,.09);
+  --warn: #A3620A; --warn-soft: rgba(245,158,11,.13); --live: #6D45D9; --live-soft: rgba(109,69,217,.1);
+  --shadow: 0 1px 2px rgba(16,24,40,.05), 0 8px 24px rgba(16,24,40,.07); --thumb: #E9ECF1;
+}
+* { box-sizing: border-box; } html, body { margin: 0; height: 100%; }
+body { background: var(--bg-0); color: var(--tx-1); font: 400 13.5px/1.45 var(--font); -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01"; }
+.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.num { font-variant-numeric: tabular-nums; }
+button { font: inherit; color: inherit; }
+.app { display: grid; grid-template-columns: 232px 1fr auto; height: 100vh; }
+/* sidebar */
+.side { background: var(--bg-1); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px; gap: 4px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; font-weight: 650; letter-spacing: -.01em; }
+.mark { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, var(--accent), #8B5CF6); display: grid; place-items: center; color: #fff; }
+.mark .i { width: 15px; height: 15px; }
+.nav { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 8px; color: var(--tx-2); font-weight: 500; cursor: pointer; }
+.nav:hover { background: var(--bg-2); color: var(--tx-1); }
+.nav.on { background: var(--bg-3); color: var(--tx-1); }
+.nav .cnt { margin-left: auto; font-size: 12px; color: var(--tx-3); }
+.nav .cnt.warn { color: var(--warn); background: var(--warn-soft); padding: 0 7px; border-radius: 99px; font-weight: 600; }
+.side-h { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--tx-3); padding: 14px 10px 6px; font-weight: 600; }
+.grp { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; color: var(--tx-2); border-radius: 8px; }
+.grp i { width: 8px; height: 8px; border-radius: 3px; } .grp .cnt { margin-left: auto; color: var(--tx-3); font-size: 12px; }
+.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+.lesson-card { border: 1px solid var(--line-2); background: var(--bg-2); border-radius: 12px; padding: 12px; }
+.lesson-card .row { display: flex; align-items: center; gap: 8px; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
+.lesson-card .t { font-size: 22px; font-weight: 650; letter-spacing: -.02em; margin: 6px 0 2px; }
+.lesson-card .sub { color: var(--tx-3); font-size: 12px; }
+.me { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; color: var(--tx-2); }
+.ava { width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(135deg,#F59E0B,#EF4444); display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; }
+/* main */
+.main { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.head { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--bg-0); }
+.crumb { display: flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; }
+.crumb .sep { color: var(--tx-3); }
+.chip { white-space: nowrap; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 99px; font-size: 12.5px; color: var(--tx-2); background: var(--bg-2); border: 1px solid var(--line); }
+.chip b { color: var(--tx-1); font-weight: 600; }
+.chip .d { width: 7px; height: 7px; border-radius: 50%; }
+.grow { flex: 1; }
+.btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg-2); font-weight: 550; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.btn:hover { background: var(--bg-3); }
+.btn.pri { background: var(--accent); border-color: transparent; color: #fff; box-shadow: 0 1px 0 rgba(255,255,255,.15) inset, 0 4px 14px rgba(94,106,210,.35); }
+.btn.dng { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, transparent); background: var(--bad-soft); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--tx-2); }
+.btn.lg { height: 42px; padding: 0 18px; font-size: 14.5px; border-radius: 10px; }
+.kbd { font: 500 11px var(--font); color: var(--tx-3); border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; line-height: 16px; }
+.search { white-space: nowrap; flex: 0 1 260px; min-width: 160px; overflow: hidden; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); color: var(--tx-3); }
+.scroll { flex: 1; overflow: auto; padding: 18px 20px 120px; container-type: inline-size; }
+.sec-h { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-weight: 600; font-size: 13px; color: var(--tx-2); }
+.sec-h .c { color: var(--tx-3); font-weight: 500; }
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); }
+@container (min-width: 1700px) { .grid { grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 14px; } }
+.card { position: relative; border-radius: var(--r-lg); background: var(--bg-1); border: 1px solid var(--line); overflow: hidden; transition: border-color var(--t), box-shadow var(--t), transform var(--t); animation: in .3s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes in { from { opacity: 0; transform: translateY(6px); } }
+.card:hover { border-color: var(--line-2); box-shadow: var(--shadow); }
+.media { position: relative; aspect-ratio: 16/9; background: var(--thumb); }
+.media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ring { position: absolute; top: 8px; left: 8px; display: flex; gap: 5px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 99px; font-size: 11px; font-weight: 600; backdrop-filter: blur(10px); background: rgba(10,12,16,.62); color: #fff; }
+.pill .i { width: 12px; height: 12px; }
+.pill.warn { background: rgba(245,181,68,.92); color: #1A1204; }
+.pill.bad { background: rgba(242,85,90,.92); }
+.foot { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 11px; }
+.who { flex: 1; min-width: 0; }
+.nm { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+.nm .d { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+.sb { font-size: 11.5px; color: var(--tx-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acts { position: absolute; right: 8px; bottom: 8px; z-index: 2; display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(10,12,16,.72); backdrop-filter: blur(10px); opacity: 0; transform: translateY(4px); transition: opacity var(--t), transform var(--t); }
+.acts .ib { color: #fff; } .acts .ib:hover { background: rgba(255,255,255,.14); color: #fff; }
+.card:hover .acts { opacity: 1; transform: none; }
+.ib { width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent; display: grid; place-items: center; color: var(--tx-2); cursor: pointer; }
+.ib:hover { background: var(--bg-3); color: var(--tx-1); }
+.card.locked { border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
+.card.locked .media::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--bad) 26%, rgba(8,9,12,.55)); backdrop-filter: blur(2px) saturate(.6); }
+.lockc { position: absolute; inset: 0; display: grid; place-items: center; z-index: 1; }
+.lockc span { width: 40px; height: 40px; border-radius: 50%; background: var(--bad); color: #fff; display: grid; place-items: center; box-shadow: 0 8px 24px rgba(242,85,90,.45); }
+.card.alert { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+.card.alert .media::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--warn); z-index: 1; }
+.card.off .media img { filter: grayscale(1) brightness(.45); }
+.offc { position: absolute; inset: 0; display: grid; place-items: center; color: var(--tx-3); font-size: 12px; font-weight: 500; gap: 4px; align-content: center; justify-items: center; }
+.card.off .nm .d { background: var(--tx-3); }
+.chk { position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid rgba(255,255,255,.8); background: rgba(8,9,12,.35); display: grid; place-items: center; color: transparent; opacity: 0; transition: opacity var(--t); z-index: 2; }
+.chk .i { width: 13px; height: 13px; stroke-width: 3; }
+.card:hover .chk, .selecting .chk { opacity: 1; }
+.card.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
+.card.sel .chk { background: var(--accent); border-color: var(--accent); color: #fff; }
+.selecting .card:not(.sel) .media img { opacity: .7; }
+.out-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); margin-top: 8px; }
+.out > * { white-space: nowrap; } .out .nm { overflow: hidden; text-overflow: ellipsis; }
+.out { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; border: 1px dashed var(--line-2); color: var(--tx-3); }
+.out .nm { color: var(--tx-2); font-weight: 500; }
+.out .add { margin-left: auto; }
+/* events */
+.events { width: 320px; background: var(--bg-1); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+.ev-h { height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.seg { display: flex; gap: 2px; padding: 3px; margin: 12px 12px 6px; border-radius: 9px; background: var(--bg-2); border: 1px solid var(--line); }
+.seg span { flex: 1; text-align: center; padding: 4px 0; border-radius: 6px; font-size: 12px; color: var(--tx-2); font-weight: 550; }
+.seg span.on { background: var(--bg-1); color: var(--tx-1); box-shadow: var(--shadow); }
+.seg i { font-style: normal; color: var(--tx-3); margin-left: 3px; }
+.ev { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; padding: 10px 12px 10px 14px; margin: 0 6px; border-radius: 10px; align-items: start; }
+.ev:hover { background: var(--bg-2); }
+.ev .ic { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--bg-3); color: var(--tx-2); }
+.ev .ic .i { width: 14px; height: 14px; }
+.ev.alert .ic { background: var(--warn-soft); color: var(--warn); }
+.ev.offline .ic, .ev.lock .ic { background: var(--bad-soft); color: var(--bad); }
+.ev.share .ic { background: var(--live-soft); color: var(--live); }
+.ev.lesson .ic { background: var(--accent-soft); color: var(--accent-tx); }
+.ev .tx { font-size: 12.5px; line-height: 1.4; } .ev .tx b { font-weight: 600; }
+.ev .x { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); font-size: 11px; font-weight: 700; }
+.ev .dt { font-size: 11.5px; color: var(--tx-3); } .ev .tm { font-size: 11px; color: var(--tx-3); }
+/* selection bar */
+.selbar { position: fixed; left: calc(232px + (100vw - 232px - 320px) / 2); bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px; border-radius: 14px; background: var(--bg-3); border: 1px solid var(--line-2); box-shadow: 0 20px 60px rgba(0,0,0,.5); animation: up .2s cubic-bezier(.2,.8,.2,1); z-index: 5; }
+@keyframes up { from { opacity: 0; transform: translate(-50%, 10px); } }
+.selbar .n { padding: 0 10px 0 8px; font-weight: 600; white-space: nowrap; }
+.selbar .sep { width: 1px; height: 20px; background: var(--line-2); margin: 0 4px; }
+.selbar .btn { background: transparent; border-color: transparent; height: 32px; }
+.selbar .btn:hover { background: var(--bg-2); }
+.selbar .btn.dng { color: var(--bad); }
+/* share */
+.live { display: flex; align-items: center; gap: 12px; margin: 14px 20px 0; padding: 10px 10px 10px 12px; border-radius: 12px; background: linear-gradient(90deg, var(--live-soft), transparent 70%), var(--bg-1); border: 1px solid color-mix(in srgb, var(--live) 40%, transparent); }
+.onair { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px; border-radius: 99px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .05em; }
+.onair i { width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: blink 1.2s infinite; } @keyframes blink { 50% { opacity: .3; } }
+.preview { width: 120px; aspect-ratio: 16/9; border-radius: 6px; overflow: hidden; border: 1px solid var(--line-2); }
+.preview img { width: 100%; height: 100%; object-fit: cover; }
+.live .meta { color: var(--tx-3); font-size: 12px; }
+.sharing .media img { filter: saturate(.3) brightness(.7); }
+.watch { position: absolute; right: 8px; bottom: 8px; z-index: 1; }
+/* idle */
+.idle { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; padding-top: 8px; }
+.panel { background: var(--bg-1); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+.hero { padding: 28px; background: radial-gradient(120% 140% at 0% 0%, var(--accent-soft), transparent 55%), var(--bg-1); grid-row: span 2; display: flex; flex-direction: column; gap: 14px; }
+.hero h1 { font-size: 26px; letter-spacing: -.025em; margin: 0; }
+.hero p { color: var(--tx-2); margin: 0; max-width: 480px; }
+.opts { display: flex; gap: 8px; flex-wrap: wrap; }
+.opt { display: flex; flex-direction: column; gap: 2px; min-width: 120px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--bg-2); }
+.opt.on { border-color: var(--accent); background: var(--accent-soft); }
+.opt b { font-size: 13px; } .opt span { color: var(--tx-3); font-size: 12px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.stat { padding: 12px; border-radius: 10px; background: var(--bg-2); }
+.stat b { display: block; font-size: 20px; letter-spacing: -.02em; } .stat span { color: var(--tx-3); font-size: 12px; }
+.roster { display: flex; flex-wrap: wrap; gap: 6px; }
+.rchip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 99px; background: var(--bg-2); font-size: 12px; color: var(--tx-2); }
+.rchip .d { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.rchip.off .d { background: var(--tx-3); }
+.keys { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; font-size: 12.5px; color: var(--tx-2); }
+.h3 { font-weight: 600; margin: 0 0 12px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+/* phone */
+.tabbar { display: none; }
+@media (max-width: 1280px) { .events { display: none; } .selbar { left: calc(232px + (100vw - 232px) / 2); } }
+@media (max-width: 720px) {
+  .app { grid-template-columns: 1fr; height: auto; min-height: 100vh; }
+  .side, .events { display: none; }
+  .head { height: 54px; padding: 0 14px; position: sticky; top: 0; z-index: 4; backdrop-filter: blur(14px); background: color-mix(in srgb, var(--bg-0) 85%, transparent); }
+  .head .search, .head .hide-m { display: none; }
+  .scroll { padding: 12px 12px 140px; overflow: visible; }
+  .grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .foot { padding: 6px 6px 7px 9px; } .acts { display: none; } .sb { font-size: 11px; }
+  .chk { opacity: 1; }
+  .tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--bg-1) 92%, transparent); backdrop-filter: blur(16px); border-top: 1px solid var(--line); z-index: 6; }
+  .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; color: var(--tx-3); padding: 4px 0; position: relative; }
+  .tab.on { color: var(--tx-1); } .tab .i { width: 20px; height: 20px; }
+  .tab .b { position: absolute; top: 0; right: calc(50% - 18px); min-width: 16px; height: 16px; border-radius: 99px; background: var(--warn); color: #1A1204; font-size: 10px; font-weight: 700; display: grid; place-items: center; padding: 0 4px; }
+  .selbar { left: 8px; right: 8px; bottom: 70px; transform: none; overflow-x: auto; animation: none; }
+  .selbar .btn span { display: none; } .selbar .btn.keep span { display: inline; }
+  .live { margin: 10px 12px 0; flex-wrap: wrap; } .live .preview { display: none; }
+  .idle { grid-template-columns: 1fr; } .stats { grid-template-columns: repeat(2, 1fr); }
+  .mchips { display: flex !important; gap: 6px; padding: 0 0 12px; overflow-x: auto; }
+  .out-grid { grid-template-columns: 1fr; }
+}
+.mchips { display: none; }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/screens.js"></script>
+<script>
+const q = new URLSearchParams(location.search);
+const S = q.get("s") || "lesson";
+document.documentElement.dataset.theme = q.get("theme") || "dark";
+const D = window.DEMO, img = (s) => DEMO_SCREEN(s.scene, s.id, 640, 360);
+const active = S !== "idle", selecting = S === "select", sharing = S === "share";
+const online = D.inLesson.filter((s) => s.online).length;
+
+function card(s, i) {
+  const sel = selecting && D.selected.has(s.id);
+  const cls = ["card", s.locked && "locked", s.alert && "alert", !s.online && "off", sel && "sel"].filter(Boolean).join(" ");
+  const pills = [];
+  if (s.locked) pills.push(`<span class="pill bad">${I("lock")}Bloklangan</span>`);
+  if (s.alert) pills.push(`<span class="pill warn">${I("alert")}${s.alert}${s.count ? " ×" + s.count : ""}</span>`);
+  const sub = s.alert ? `<span style="color:var(--warn)">${s.alertTitle}</span>` : s.locked ? "Bloklangan" : !s.online ? "Offline · 3 daq." : "Faol";
+  return `<article class="${cls}" style="animation-delay:${i * 18}ms">
+    <div class="media">${s.online ? `<img src="${img(s)}" alt="">` : `<div class="offc">${I("wifi-off")}<span>Offline</span></div>`}
+      ${s.locked ? `<div class="lockc"><span>${I("lock")}</span></div>` : ""}
+      <div class="ring">${pills.join("")}</div><span class="chk">${I("check")}</span>
+      ${sharing && s.online ? `<span class="pill watch">${I("eye")}ko'rmoqda</span>` : ""}
+      <div class="acts"><button class="ib" title="Katta ko'rinish">${I("maximize")}</button><button class="ib" title="Bloklash">${I(s.locked ? "unlock" : "lock")}</button><button class="ib">${I("more")}</button></div></div>
+    <div class="foot"><div class="who"><div class="nm"><i class="d"></i>${s.name}</div><div class="sb">${sub}</div></div></div>
+  </article>`;
+}
+function events() {
+  const ic = { alert: "alert", offline: "wifi-off", lock: "lock", share: "cast", lesson: "clock" };
+  return D.events.map((e) => `<div class="ev ${e.kind}"><span class="ic">${I(ic[e.kind])}</span>
+    <div class="tx">${e.who ? `<b>${e.who}</b> · ` : ""}${e.text}${e.count > 1 ? `<span class="x">×${e.count}</span>` : ""}${e.detail ? `<div class="dt">${e.detail}</div>` : ""}</div>
+    <span class="tm num">${e.time}</span></div>`).join("");
+}
+function sidebar() {
+  return `<aside class="side">
+    <div class="brand"><span class="mark">${I("monitor")}</span>Sinf nazorat</div>
+    <div class="nav on">${I("grid")}Dars${active ? `<span class="cnt num">${D.lesson.timer}</span>` : ""}</div>
+    <div class="nav">${I("users")}O'quvchilar<span class="cnt num">20</span></div>
+    <div class="nav">${I("layers")}Guruhlar<span class="cnt num">2</span></div>
+    <div class="nav">${I("bell")}Ogohlantirishlar${active ? `<span class="cnt warn num">6</span>` : ""}</div>
+    <div class="nav">${I("settings")}Sozlamalar</div>
+    <div class="side-h">Guruhlar</div>
+    <div class="grp"><i style="background:#5E6AD2"></i>7-A<span class="cnt">17</span></div>
+    <div class="grp"><i style="background:#F59E0B"></i>7-B<span class="cnt">3</span></div>
+    <div class="side-foot">
+      ${active ? `<div class="lesson-card"><div class="row"><span class="live-dot"></span><b>Dars · 7-A</b><span class="grow"></span><span class="kbd">L</span></div>
+        <div class="t num">${D.lesson.timer}</div><div class="sub">${D.lesson.members} o'quvchi · 10:57 da avtomatik tugaydi</div>
+        <button class="btn dng" style="width:100%;justify-content:center;margin-top:10px">${I("stop")}Darsni tugatish</button></div>` : ""}
+      <div class="me"><span class="ava">DU</span>Dev ustoz<span class="grow"></span>${I("moon")}</div>
+    </div></aside>`;
+}
+function header() {
+  const chips = active ? `<span class="chip num"><i class="d" style="background:var(--ok)"></i><b>${online}</b>online</span>
+    <span class="chip num hide-m">${I("lock")}<b>2</b>bloklangan</span><span class="chip num hide-m" style="color:var(--warn)">${I("alert")}<b>2</b>ogohlantirish</span>` :
+    `<span class="chip num"><i class="d" style="background:var(--ok)"></i><b>16</b>online</span>`;
+  return `<header class="head">
+    <div class="crumb">${active ? `Dars<span class="sep">/</span><span style="color:var(--tx-2)">7-A</span>` : "Bosh sahifa"}</div>${chips}
+    <span class="grow"></span>
+    <div class="search">${I("search")}<span>O'quvchi yoki buyruq</span><span class="grow"></span><span class="kbd">⌘K</span></div>
+    ${active ? (sharing ? "" : `<button class="btn hide-m">${I("cast")}Ekranimni ulashish</button>`) + `<button class="btn ghost hide-m">${I("more")}</button>`
+      : `<button class="btn pri">${I("play")}Darsni boshlash</button>`}
+  </header>`;
+}
+function lessonView() {
+  const outs = D.students.filter((s) => s.out);
+  return `${sharing ? liveBar() : ""}
+  <div class="scroll ${selecting ? "selecting" : ""} ${sharing ? "sharing" : ""}">
+    <div class="mchips"><span class="chip num">${I("clock")}<b>${D.lesson.timer}</b></span><span class="chip num"><b>2</b>bloklangan</span><span class="chip num" style="color:var(--warn)"><b>2</b>ogohlantirish</span></div>
+    <div class="sec-h">Darsda <span class="c num">${D.inLesson.length}</span><span class="grow"></span><span class="c">Saralash: ism</span></div>
+    <div class="grid">${D.inLesson.map(card).join("")}</div>
+    <div class="sec-h" style="margin-top:22px">Darsda emas <span class="c num">${outs.length}</span><span class="c">— ekrani olinmaydi, belgi chiqmaydi</span></div>
+    <div class="out-grid">${outs.map((s) => `<div class="out">${I("user-plus")}<span class="nm">${s.name}</span><span class="c" style="font-size:12px">${s.group}</span><button class="btn ghost add" style="height:26px;padding:0 8px">Qo'shish</button></div>`).join("")}</div>
+  </div>
+  ${selecting ? `<div class="selbar"><span class="n num">4 ta tanlandi</span><button class="btn">${I("check-all")}<span>Hammasi</span></button><span class="sep"></span>
+    <button class="btn dng keep">${I("lock")}<span>Blokla</span></button><button class="btn keep">${I("unlock")}<span>Och</span></button>
+    <button class="btn">${I("cast")}<span>Ekranimni ko'rsat</span></button><button class="btn">${I("user-plus")}<span>Darsga qo'sh</span></button>
+    <button class="btn">${I("user-minus")}<span>Darsdan chiqar</span></button><button class="btn">${I("layers")}<span>Guruh</span></button><span class="sep"></span>
+    <button class="ib">${I("x")}</button></div>` : ""}`;
+}
+function liveBar() {
+  return `<div class="live"><span class="onair"><i></i>JONLI EFIR</span><span class="preview"><img src="${DEMO_SCREEN("teacher", 3, 640, 360)}" alt=""></span>
+    <div><b>Ekraningiz darsdagilarning hammasiga</b><div class="meta num">06:41 · 1-kadr 0.2 s · 1920×1080 · ~85 KB/s</div></div><span class="grow"></span>
+    <button class="btn">${I("users")}<span class="num">14/15 ko'rmoqda</span></button>
+    <div class="seg" style="margin:0;width:130px"><span class="on">Matn</span><span>Video</span></div>
+    <button class="btn dng" style="background:var(--bad);color:#fff">${I("stop")}To'xtatish<span class="kbd" style="color:#fff;border-color:rgba(255,255,255,.35)">Esc</span></button></div>`;
+}
+function idleView() {
+  const ll = D.lastLesson;
+  return `<div class="scroll"><div class="idle">
+    <section class="panel hero">
+      <span class="chip" style="align-self:flex-start">${I("sparkles")}Dars boshlanmagan — hech kim kuzatilmayapti</span>
+      <h1>Darsni boshlaymizmi?</h1>
+      <p>Kim bilan boshlashni tanlang. Darsga kirmaganlar to'liq jim qoladi: ekrani olinmaydi, belgi chiqmaydi.</p>
+      <div class="opts"><div class="opt on"><b>7-A</b><span>17 o'quvchi · 14 online</span></div><div class="opt"><b>7-B</b><span>3 o'quvchi · 2 online</span></div>
+        <div class="opt"><b>Hammasi</b><span>20 o'quvchi</span></div><div class="opt"><b>Tanlash…</b><span>ro'yxatdan</span></div></div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="btn pri lg">${I("play")}Darsni boshlash · 7-A</button><span class="kbd">Enter</span></div>
+      <div class="h3" style="margin:14px 0 0">Online — 16 / 20</div>
+      <div class="roster">${D.students.map((s) => `<span class="rchip ${s.online ? "" : "off"}"><i class="d"></i>${s.name.split(" ")[1] || s.name}</span>`).join("")}</div>
+    </section>
+    <section class="panel"><div class="h3">${I("chart")}Oxirgi dars <span style="color:var(--tx-3);font-weight:500">· ${ll.title} · ${ll.date}</span></div>
+      <div class="stats"><div class="stat"><b class="num">${ll.duration}</b><span>davomiylik</span></div><div class="stat"><b class="num">${ll.students}</b><span>o'quvchi</span></div>
+      <div class="stat"><b class="num" style="color:var(--warn)">${ll.alerts}</b><span>ogohlantirish</span></div><div class="stat"><b class="num">${ll.shareMin} daq</b><span>ekran ulashildi</span></div></div></section>
+    <section class="panel"><div class="h3">${I("keyboard")}Klaviatura</div><div class="keys">
+      <span>Darsni boshlash / tugatish</span><span class="kbd">L</span><span>Buyruqlar</span><span class="kbd">⌘K</span>
+      <span>Hammasini tanlash</span><span class="kbd">Ctrl A</span><span>Ekranimni ulashish</span><span class="kbd">S</span>
+      <span>Tanlovni bekor qilish / to'xtatish</span><span class="kbd">Esc</span></div></section>
+  </div></div>`;
+}
+document.getElementById("app").innerHTML = sidebar() + `<main class="main">${header()}${active ? lessonView() : idleView()}</main>`
+  + (active ? `<aside class="events"><div class="ev-h">Voqealar<span class="grow"></span><button class="ib">${I("panel-right")}</button></div>
+    <div class="seg"><span class="on">Hammasi<i>12</i></span><span>Ilovalar<i>6</i></span><span>Tizim<i>6</i></span></div>${events()}</aside>` : "")
+  + `<nav class="tabbar"><span class="tab on">${I("grid")}Dars</span><span class="tab">${I("users")}O'quvchilar</span><span class="tab">${I("bell")}Voqealar${active ? `<span class="b">6</span>` : ""}</span><span class="tab">${I("settings")}Sozlamalar</span></nav>`;
+</script>
+</body>
+</html>

@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="uz" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>C · Sinf xaritasi — Sinf nazorat</title>
+<style>
+@font-face { font-family: "Inter"; font-weight: 100 900; src: url(../../panel/fonts/inter-latin-wght-normal.woff2) format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 100 900; src: url(../../panel/fonts/inter-latin-ext-wght-normal.woff2) format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF; }
+:root { --font: "Inter", system-ui, sans-serif; --ease: cubic-bezier(.2,.8,.2,1); --accent: #0B84A5; }
+[data-theme="light"] {
+  --bg: #F4F2EE; --bg-grad: radial-gradient(1200px 600px at 10% -10%, #E7F3F6 0%, transparent 60%), radial-gradient(900px 500px at 100% 0%, #F3ECFA 0%, transparent 55%);
+  --s1: #FFFFFF; --s2: #F8F7F4; --s3: #EFEDE8; --line: #E6E2DA; --line-2: #D8D3C9;
+  --t1: #1C1A17; --t2: #5B5650; --t3: #8E887F; --acc-soft: rgba(11,132,165,.1); --acc-tx: #076C89;
+  --ok: #18A058; --bad: #E0453F; --bad-soft: rgba(224,69,63,.1); --warn: #C47A00; --warn-bg: #FFE7B3; --live: #7148D9; --live-soft: rgba(113,72,217,.1);
+  --board: #24323A; --board-2: #2C3C45; --board-t: #E9F1F3;
+  --shadow: 0 1px 2px rgba(40,30,10,.06), 0 6px 20px rgba(40,30,10,.07); --shadow-lg: 0 24px 60px rgba(40,30,10,.18);
+  --glass: rgba(255,255,255,.72); --hatch: rgba(140,130,115,.12);
+}
+[data-theme="dark"] {
+  --bg: #0F1113; --bg-grad: radial-gradient(1200px 600px at 10% -10%, rgba(11,132,165,.16) 0%, transparent 60%), radial-gradient(900px 500px at 100% 0%, rgba(113,72,217,.12) 0%, transparent 55%);
+  --s1: #171A1D; --s2: #1C2024; --s3: #23282D; --line: #262B31; --line-2: #333941;
+  --t1: #ECEEF0; --t2: #A4ABB3; --t3: #737B85; --acc-soft: rgba(56,178,214,.16); --acc-tx: #6FD0EC;
+  --ok: #3DD68C; --bad: #FF6B63; --bad-soft: rgba(255,107,99,.14); --warn: #FFC145; --warn-bg: #4A3510; --live: #B194FF; --live-soft: rgba(177,148,255,.14);
+  --board: #0B2A33; --board-2: #0F3541; --board-t: #E3F4F8;
+  --shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px rgba(0,0,0,.4); --shadow-lg: 0 24px 60px rgba(0,0,0,.6);
+  --glass: rgba(28,32,36,.78); --hatch: rgba(255,255,255,.04);
+}
+* { box-sizing: border-box; } html, body { margin: 0; }
+body { background: var(--bg-grad), var(--bg); color: var(--t1); font: 400 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01"; min-height: 100vh; }
+.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.num { font-variant-numeric: tabular-nums; }
+.page { display: grid; grid-template-columns: 1fr auto; gap: 24px; padding: 20px 28px 130px; max-width: 2560px; margin: 0 auto; }
+.main { min-width: 0; }
+.hd { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -.015em; }
+.logo { width: 30px; height: 30px; border-radius: 10px; background: var(--accent); color: #fff; display: grid; place-items: center; box-shadow: 0 4px 12px rgba(11,132,165,.35); }
+.grow { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 99px; background: var(--s1); border: 1px solid var(--line); color: var(--t2); font-size: 13px; white-space: nowrap; box-shadow: var(--shadow); }
+.pill b { color: var(--t1); } .d { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.room-tabs { display: flex; gap: 4px; padding: 3px; background: var(--s3); border-radius: 10px; }
+.room-tabs span { padding: 5px 12px; border-radius: 8px; color: var(--t2); font-size: 13px; font-weight: 550; }
+.room-tabs .on { background: var(--s1); color: var(--t1); box-shadow: var(--shadow); }
+/* board */
+.board { position: relative; border-radius: 20px; padding: 18px 20px; background: linear-gradient(180deg, var(--board-2), var(--board)); color: var(--board-t); display: flex; align-items: center; gap: 18px;
+  box-shadow: 0 2px 0 rgba(255,255,255,.06) inset, var(--shadow-lg); margin: 0 auto 26px; overflow: hidden; }
+.board::after { content: ""; position: absolute; left: 12%; right: 12%; bottom: 0; height: 5px; border-radius: 4px 4px 0 0; background: rgba(255,255,255,.14); }
+.board .lbl { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; opacity: .55; font-weight: 600; }
+.board h2 { margin: 2px 0 0; font-size: 22px; letter-spacing: -.02em; font-weight: 650; }
+.board .sub { opacity: .7; font-size: 13px; }
+.bbtn { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; border-radius: 11px; background: rgba(255,255,255,.1); color: var(--board-t); font-weight: 600; font-size: 13.5px; border: 1px solid rgba(255,255,255,.14); white-space: nowrap; }
+.bbtn.pri { background: #fff; color: #10262D; border-color: transparent; }
+.bbtn.dng { background: rgba(255,107,99,.18); border-color: rgba(255,107,99,.4); color: #FFD9D6; }
+.bbtn.xl { height: 48px; padding: 0 22px; font-size: 15px; border-radius: 13px; }
+.timer { font-size: 34px; font-weight: 650; letter-spacing: -.03em; }
+.bstats { display: flex; gap: 22px; } .bstats div { display: flex; flex-direction: column; } .bstats b { font-size: 18px; } .bstats span { font-size: 12px; opacity: .6; }
+.board.live { background: linear-gradient(120deg, #3B1F7A, #24124F); }
+.onair { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px; border-radius: 99px; background: #FF5C5C; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .06em; }
+.onair i { width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: blink 1.2s infinite; } @keyframes blink { 50% { opacity: .3; } }
+.bprev { width: 220px; aspect-ratio: 16/9; border-radius: 10px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.2); flex: none; }
+.bprev img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* room */
+.room { display: flex; flex-direction: column; gap: 16px; }
+.row { display: grid; grid-template-columns: 54px 1fr; align-items: center; gap: 10px; }
+.rl { font-size: 11.5px; color: var(--t3); font-weight: 600; text-align: right; line-height: 1.2; }
+.desks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px; }
+.desk { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; border-radius: 18px; background: var(--s3); position: relative; }
+.desk::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: -6px; height: 6px; border-radius: 0 0 8px 8px; background: var(--line-2); opacity: .6; }
+.seat { position: relative; border-radius: 12px; background: var(--s1); box-shadow: var(--shadow); overflow: hidden; border: 1px solid var(--line); animation: in .35s var(--ease) both; }
+@keyframes in { from { opacity: 0; transform: translateY(6px); } }
+.scr { position: relative; aspect-ratio: 16/9; background: var(--s3); }
+.scr img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nm { display: flex; align-items: center; gap: 7px; padding: 7px 10px 8px; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+.nm span { overflow: hidden; text-overflow: ellipsis; } .nm small { margin-left: auto; color: var(--t3); font-weight: 500; font-size: 11.5px; }
+.seat.off .scr img { filter: grayscale(1) brightness(.6) contrast(.8); opacity: .45; } .seat.off .d { background: var(--t3); }
+.seat.locked { border-color: var(--bad); box-shadow: 0 0 0 2px var(--bad-soft), var(--shadow); }
+.seat.locked .scr::after { content: ""; position: absolute; inset: 0; background: rgba(224,69,63,.35); backdrop-filter: blur(4px) grayscale(.6); }
+.lk { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; }
+.lk span { width: 34px; height: 34px; border-radius: 11px; background: var(--bad); color: #fff; display: grid; place-items: center; box-shadow: 0 6px 18px rgba(224,69,63,.45); }
+.seat.alert { border-color: var(--warn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 22%, transparent), var(--shadow); }
+.flag { position: absolute; left: 6px; top: 6px; z-index: 1; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 11px; font-weight: 700; }
+[data-theme="light"] .flag { color: #7A4A00; }
+.flag .i { width: 12px; height: 12px; }
+.seat.empty { background: transparent; border: 1.5px dashed var(--line-2); box-shadow: none; display: grid; place-items: center; color: var(--t3); font-size: 12px; min-height: 100%; }
+.seat.out { background: repeating-linear-gradient(135deg, var(--hatch) 0 6px, transparent 6px 12px), var(--s2); box-shadow: none; }
+.seat.out .scr { display: grid; place-items: center; background: transparent; color: var(--t3); }
+.seat.out .nm { color: var(--t2); font-weight: 500; }
+.seat.sel { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent), var(--shadow); }
+.chk { position: absolute; right: 6px; top: 6px; z-index: 2; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.25); display: grid; place-items: center; color: transparent; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.seat.sel .chk { background: var(--accent); border-color: var(--accent); color: #fff; } .chk .i { width: 12px; height: 12px; stroke-width: 3; }
+.selecting .seat:not(.sel):not(.empty) { opacity: .6; }
+.eye { position: absolute; right: 6px; bottom: 6px; z-index: 1; width: 22px; height: 22px; border-radius: 7px; background: var(--live); color: #fff; display: grid; place-items: center; }
+.eye .i { width: 13px; height: 13px; }
+.sharing .seat:not(.out):not(.off) .scr img { filter: saturate(.4) brightness(.85); }
+.idle-seat .scr { display: grid; place-items: center; background: var(--s2); }
+.idle-seat .scr .av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 12px; }
+/* side timeline */
+.side { width: 300px; display: flex; flex-direction: column; gap: 10px; }
+.side h3 { margin: 0; font-size: 13px; color: var(--t2); display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.tl { position: relative; display: flex; flex-direction: column; gap: 6px; padding-left: 18px; }
+.tl::before { content: ""; position: absolute; left: 5px; top: 6px; bottom: 6px; width: 2px; background: var(--line); border-radius: 2px; }
+.te { position: relative; padding: 10px 12px; border-radius: 12px; background: var(--s1); box-shadow: var(--shadow); border: 1px solid var(--line); font-size: 12.5px; }
+.te::before { content: ""; position: absolute; left: -17px; top: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--t3); border: 2px solid var(--bg); }
+.te.alert::before { background: var(--warn); } .te.offline::before, .te.lock::before { background: var(--bad); } .te.share::before { background: var(--live); } .te.lesson::before { background: var(--accent); }
+.te b { font-weight: 600; } .te .x { margin-left: 4px; padding: 0 6px; border-radius: 99px; background: var(--warn-bg); color: var(--warn); font-size: 11px; font-weight: 700; }
+[data-theme="light"] .te .x { color: #7A4A00; }
+.te .m { color: var(--t3); font-size: 11.5px; margin-top: 2px; display: flex; gap: 8px; }
+.filt { display: flex; gap: 6px; } .filt span { padding: 4px 10px; border-radius: 99px; font-size: 12px; color: var(--t2); background: var(--s3); } .filt .on { background: var(--t1); color: var(--s1); }
+/* dock */
+.dock { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 4px; padding: 8px; border-radius: 22px;
+  background: var(--glass); backdrop-filter: blur(24px) saturate(1.8); border: 1px solid var(--line); box-shadow: var(--shadow-lg); white-space: nowrap; }
+.dk { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 72px; padding: 6px 0 4px; border-radius: 14px; color: var(--t2); font-size: 11px; font-weight: 550; position: relative; }
+.dk .ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--s1); box-shadow: var(--shadow); color: var(--t1); }
+.dk .ic .i { width: 19px; height: 19px; }
+.dk.pri .ic { background: var(--accent); color: #fff; } .dk.dng .ic { background: var(--bad); color: #fff; } .dk.live .ic { background: var(--live); color: #fff; }
+.dk .b { position: absolute; top: 2px; right: 12px; min-width: 18px; height: 18px; border-radius: 99px; background: var(--bad); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; padding: 0 5px; border: 2px solid var(--s1); }
+.dock .sep { width: 1px; height: 40px; background: var(--line-2); margin: 0 6px; }
+.dock .cnt { padding: 0 12px; font-weight: 650; font-size: 14px; }
+@media (max-width: 1700px) { .side { display: none; } .page { grid-template-columns: 1fr; } }
+@media (max-width: 720px) {
+  .page { padding: 12px 12px 130px; } .hd .room-tabs, .hd .hide-m { display: none; }
+  .board { flex-wrap: wrap; padding: 14px; gap: 10px 14px; border-radius: 16px; } .board h2 { font-size: 17px; } .timer { font-size: 26px; } .bstats, .bprev { display: none; }
+  .board .bbtn { flex: 1; justify-content: center; height: 36px; padding: 0 10px; font-size: 13px; } .board > div:first-child { flex-basis: 100%; }
+  .rl br { display: none; } .board.live .sub { display: none; }
+  .row { grid-template-columns: 1fr; gap: 6px; } .rl { text-align: left; }
+  .desks { grid-template-columns: 1fr; gap: 12px; }
+  .dock { left: 10px; right: 10px; transform: none; justify-content: space-around; padding: 6px; border-radius: 18px; overflow-x: auto; }
+  .dk { width: 60px; } .dk .ic { width: 36px; height: 36px; } .dock .sep { display: none; } .dock .cnt { padding: 0 6px; font-size: 13px; }
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/screens.js"></script>
+<script>
+const q = new URLSearchParams(location.search);
+const S = q.get("s") || "lesson";
+document.documentElement.dataset.theme = q.get("theme") || "light";
+const D = window.DEMO;
+const active = S !== "idle";
+const colors = ["#0B84A5", "#7148D9", "#E0453F", "#18A058", "#C47A00", "#D6336C"];
+const ini = (n) => n.split(" ").map((x) => x[0]).join("").slice(0, 2);
+// o'rinlar: 4 qator × 3 parta × 2 o'rin = 24; 20 o'quvchi + 4 bo'sh
+const seats = [...D.students];
+[5, 11, 17, 23].forEach((i) => seats.splice(i, 0, null));
+
+function seat(s, i) {
+  if (!s) return `<div class="seat empty">bo'sh joy</div>`;
+  if (!active) return `<div class="seat idle-seat ${s.online ? "" : "off"}"><div class="scr"><span class="av" style="background:${colors[s.id % 6]}">${ini(s.name)}</span></div>
+    <div class="nm"><i class="d"></i><span>${s.name}</span><small>${s.group}</small></div></div>`;
+  if (s.out) return `<div class="seat out"><div class="scr">${I("user-plus")}</div><div class="nm"><span>${s.name}</span><small>darsda emas</small></div></div>`;
+  const sel = S === "select" && D.selected.has(s.id);
+  const cls = ["seat", s.locked && "locked", s.alert && "alert", !s.online && "off", sel && "sel"].filter(Boolean).join(" ");
+  return `<div class="${cls}" style="animation-delay:${i * 15}ms"><div class="scr"><img src="${DEMO_SCREEN(s.scene, s.id, 560, 315)}" alt="">
+    ${s.locked ? `<div class="lk"><span>${I("lock")}</span></div>` : ""}${s.alert ? `<span class="flag">${I("alert")}${s.alert}${s.count ? " ×" + s.count : ""}</span>` : ""}
+    ${S === "select" ? `<span class="chk">${I("check")}</span>` : ""}${S === "share" && s.online ? `<span class="eye">${I("eye")}</span>` : ""}</div>
+    <div class="nm"><i class="d"></i><span>${s.name}</span>${!s.online ? "<small>offline</small>" : s.locked ? `<small style="color:var(--bad)">bloklangan</small>` : ""}</div></div>`;
+}
+function room() {
+  let html = `<div class="room ${S === "select" ? "selecting" : ""} ${S === "share" ? "sharing" : ""}">`;
+  for (let r = 0; r < 4; r++) {
+    html += `<div class="row"><div class="rl">${r + 1}-<br>qator</div><div class="desks">`;
+    for (let d = 0; d < 3; d++) {
+      const a = seats[r * 6 + d * 2], b = seats[r * 6 + d * 2 + 1];
+      html += `<div class="desk">${seat(a, r * 6 + d * 2)}${seat(b, r * 6 + d * 2 + 1)}</div>`;
+    }
+    html += `</div></div>`;
+  }
+  return html + `</div>`;
+}
+function board() {
+  if (!active) {
+    const ll = D.lastLesson;
+    return `<section class="board"><div><div class="lbl">Doska</div><h2>Dars boshlanmagan</h2><div class="sub">Hech kim kuzatilmayapti · 16 / 20 notebook online</div></div>
+      <span class="grow"></span><div class="bstats"><div><b class="num">${ll.duration}</b><span>oxirgi dars</span></div><div><b class="num">${ll.students}</b><span>o'quvchi</span></div><div><b class="num">${ll.alerts}</b><span>ogohlantirish</span></div></div>
+      <span class="bbtn">${I("users")}7-A ▾</span><span class="bbtn pri xl">${I("play")}Darsni boshlash</span></section>`;
+  }
+  if (S === "share") return `<section class="board live"><span class="bprev"><img src="${DEMO_SCREEN("teacher", 3, 640, 360)}" alt=""></span>
+      <div><span class="onair"><i></i>JONLI EFIR</span><h2>Ekraningiz doskada — 14 / 15 notebook ko'rmoqda</h2><div class="sub num">06:41 · hammaga · 1-kadr 0.2 s · 1920×1080 · Matn</div></div>
+      <span class="grow"></span><span class="bbtn">${I("users")}Kimga: hammaga</span><span class="bbtn dng" style="background:#FF5C5C;color:#fff;border-color:transparent">${I("stop")}To'xtatish · Esc</span></section>`;
+  return `<section class="board"><div><div class="lbl">Doska · 7-A · Informatika</div><div class="timer num">${D.lesson.timer}</div></div>
+    <div class="bstats"><div><b class="num">15</b><span>online</span></div><div><b class="num">2</b><span>bloklangan</span></div><div><b class="num" style="color:#FFC145">2</b><span>ogohlantirish</span></div><div><b class="num">3</b><span>darsda emas</span></div></div>
+    <span class="grow"></span><span class="bbtn pri">${I("cast")}Ekranimni doskaga</span><span class="bbtn dng">${I("stop")}Darsni tugatish</span></section>`;
+}
+function side() {
+  if (!active) return "";
+  return `<aside class="side"><h3>${I("bell")}Voqealar<span class="grow"></span></h3><div class="filt"><span class="on">Hammasi</span><span>Ilovalar 6</span><span>Tizim</span></div>
+    <div class="tl">${D.events.map((e) => `<div class="te ${e.kind}">${e.who ? `<b>${e.who}</b> ` : ""}${e.text}${e.count > 1 ? `<span class="x">×${e.count}</span>` : ""}<div class="m num"><span>${e.time}</span>${e.detail ? `<span>${e.detail}</span>` : ""}</div></div>`).join("")}</div></aside>`;
+}
+function dock() {
+  if (S === "select") return `<nav class="dock"><span class="cnt num">4 ta tanlandi</span><span class="sep"></span>
+    <span class="dk dng"><span class="ic">${I("lock")}</span>Blokla</span><span class="dk"><span class="ic">${I("unlock")}</span>Och</span><span class="dk live"><span class="ic">${I("cast")}</span>Ko'rsat</span>
+    <span class="dk"><span class="ic">${I("user-plus")}</span>Qo'sh</span><span class="dk"><span class="ic">${I("user-minus")}</span>Chiqar</span><span class="dk"><span class="ic">${I("layers")}</span>Guruh</span><span class="sep"></span><span class="dk"><span class="ic">${I("x")}</span>Esc</span></nav>`;
+  return `<nav class="dock"><span class="dk ${active ? "" : "pri"}"><span class="ic">${I(active ? "grid" : "play")}</span>${active ? "Sinf" : "Boshlash"}</span>
+    <span class="dk ${S === "share" ? "live" : ""}"><span class="ic">${I("cast")}</span>Ulashish</span><span class="dk"><span class="ic">${I("check-all")}</span>Tanlash</span>
+    <span class="dk"><span class="ic">${I("layers")}</span>Guruhlar</span><span class="dk"><span class="ic">${I("bell")}</span>Voqealar${active ? `<span class="b">6</span>` : ""}</span>
+    <span class="dk"><span class="ic">${I("settings")}</span>Sozlamalar</span></nav>`;
+}
+document.getElementById("app").innerHTML = `<div class="page"><div class="main">
+  <header class="hd"><div class="brand"><span class="logo">${I("monitor")}</span>Sinf nazorat</div>
+    <div class="room-tabs"><span class="on">Sinf xaritasi</span><span>Ro'yxat</span></div><span class="grow"></span>
+    ${active ? `<span class="pill num hide-m"><i class="d"></i><b>7-A</b> ${D.lesson.timer}</span>` : ""}<span class="pill hide-m">${I("search")}Qidirish <b style="font-weight:500;color:var(--t3)">⌘K</b></span></header>
+  ${board()}${room()}</div>${side()}</div>${dock()}`;
+</script>
+</body>
+</html>
