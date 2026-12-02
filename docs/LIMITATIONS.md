@@ -64,3 +64,14 @@
 6. **Ustozdan o'quvchiga xabar** ("Diqqat, doskaga qarang") va ekranni hammaga namoyish qilish.
 7. **Dars hisobotlari** — alertlar statistikasi (kadrlarsiz), CSV eksport.
 8. **Qurilmani ism + sinf bo'yicha guruhlash** va panelda qidiruv.
+
+## Ekran ulashish va brauzer paneli (v1.2.0)
+- Ekran ulashish faqat kompyuterdagi Chrome/Edge/Firefox'da (`getDisplayMedia`); telefon va Telegram ichida yo'q.
+- Butun kadr JPEG sifatida har notebookka alohida yuboriladi: video rejimi 20 notebookka ~58 Mbit/s talab qiladi,
+  maktab interneti yetmasligi mumkin (batafsil `docs/SCREEN_SHARE.md`). Keyingi qadam: faqat o'zgargan bo'laklar (tile)
+  yoki WebRTC SFU.
+- Ovoz uzatilmaydi. Bir vaqtda faqat bitta ustoz ulasha oladi.
+- Windows tizim panellari (masalan, oldindan ochilgan tezkor sozlamalar yoki bildirishnoma) bloklash/ulashish oynasi ustida
+  qisqa vaqt ko'rinishi mumkin — oddiy dastur ularni yopa olmaydi.
+- Brauzer sessiyasi 12 soat; ustoz `TEACHER_IDS` dan olib tashlansa darhol ishlamay qoladi. Kirish havolasini boshqalarga
+  yubormang (5 daqiqa, bir marta).

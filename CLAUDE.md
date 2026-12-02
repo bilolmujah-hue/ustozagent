@@ -22,6 +22,8 @@ Har sessiya boshida avval `docs/SPEC.md` (to'liq topshiriq) va `docs/ARCHITECTUR
 - Ilova nazorati qo'lda: `.venv/Scripts/python tools/test_apps_windows.py`
 - O'rnatuvchi: `installer/windows/install.bat` / `uninstall.bat` (admin; `install.ps1 -DryRun` tizimga tegmaydi)
 - Release: `git tag vX.Y.Z && git push origin vX.Y.Z` → GitHub Actions `.exe` + zip ni Releases ga qo'yadi
+- Agent oynalari (serversiz): `.venv/Scripts/python tools/preview_agent_ui.py enroll|lock|indicator|share`; hujjat rasmlari `tools/render_agent_mockups.py` (faqat Pillow, ekran olinmaydi)
+- Panel brauzerda: botda `/panel` → bir martalik havola → cookie sessiya (`server/websession.py`). Ekran ulashish: `docs/SCREEN_SHARE.md`
 - Real notebook sinovi (LAN): `tools/run_test_server.bat` + `docs/TEST_STAGE5.md`
 - Yangi qurilma: kodsiz → ustoz tasdig'i (`pending`), `ENROLL_CODE` → darhol. `/download` — GitHub Releases (GITHUB_TOKEN) dan keshlangan .exe
 - Server deploy: `Dockerfile` + `railway.json` (Railway, Volume `/data`), yo'riqnoma `docs/RAILWAY.md`

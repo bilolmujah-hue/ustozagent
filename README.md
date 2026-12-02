@@ -7,16 +7,28 @@ taqiqlangan ilova (YouTube, o'yinlar, ijtimoiy tarmoqlar…) ochilsa Telegramdan
   to'liq o'chadi va hamma notebook ochiladi.
 - Dars vaqtida o'quvchi ekranida doim **🔴 "Dars nazorati yoqilgan"** belgisi turadi.
 - Ekran rasmlari **hech qachon diskka yoki bazaga yozilmaydi** — faqat xotirada, faqat ulangan ustozga uzatiladi.
+- Panel ikki joyda: **Telegram ichida** (Web App) va **kompyuter brauzerida** (bir martalik havola → xavfsiz sessiya).
+- **Ustoz ekranini ulashish:** kompyuter brauzeridan bir bosishda ekraningiz o'quvchilar notebookida to'liq ekranda.
+
+| Qorong'i mavzu (1440px) | Yorug' mavzu, telefon (390px) |
+|---|---|
+| ![Panel](docs/screenshots/panel-1440-dark.png) | ![Telefon](docs/screenshots/panel-390-light.png) |
+
+| Bloklash ekrani (o'quvchida) | Ro'yxatdan o'tish (faqat ism) |
+|---|---|
+| ![Bloklash](docs/screenshots/agent-lock.png) | ![Ism oynasi](docs/screenshots/agent-enroll.png) |
+
+Barcha skrinshotlar (390/768/1440/2560 px, qorong'i/yorug'): [docs/screenshots/](docs/screenshots/).
 
 ## Qanday ishlaydi
 ```
-O'quvchi notebooklari (SinfNazorat.exe) ──WSS──▶ Server (Railway: FastAPI + Telegram bot) ◀──WSS── Ustoz paneli (Telegram Web App)
+O'quvchi notebooklari (SinfNazorat.exe) ──WSS──▶ Server (Railway: FastAPI + Telegram bot) ◀──WSS── Ustoz paneli (Telegram / Chrome)
 ```
 | Qism | Papka | Nima qiladi |
 |---|---|---|
 | Agent | `agent/` | Ekran (mss), bloklash oynasi, ilova nazorati, watchdog, o'z-o'zini o'rnatish |
 | Server | `server/` | WebSocket hub, REST, SQLite, Telegram bot, `/download` |
-| Panel | `panel/` | Grid, katta ko'rinish, blokla/och, kutilayotganlar, sozlamalar, lenta |
+| Panel | `panel/` | Grid, katta ko'rinish, blokla/och, kutilayotganlar, sozlamalar, lenta, ekran ulashish |
 
 Batafsil: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), to'liq topshiriq: [docs/SPEC.md](docs/SPEC.md).
 
@@ -37,6 +49,8 @@ Bot faqat shu ID larga javob beradi, begonalarga umuman javob bermaydi.
 ### 3. GitHub
 Kod private repoda: `bilolmujah-hue/ustozagent`. Kerakli sozlamalar (repo → **Settings → Secrets and variables → Actions**):
 - `AGENT_SERVER_URL` = server manzili (masalan `https://ustozagent-production.up.railway.app`) — `.exe` ichiga yoziladi.
+  Secret bo'lmasa repo **variable** `AGENT_SERVER_URL`, u ham bo'lmasa production domeni ishlatiladi; manzil bo'sh yoki
+  `https://` emas bo'lsa build to'xtaydi (o'quvchidan hech qachon server manzili so'ralmaydi).
 
 ### 4. Railway (server)
 To'liq yo'riqnoma: **[docs/RAILWAY.md](docs/RAILWAY.md)**. Qisqasi:
@@ -61,11 +75,12 @@ To'liq yo'riqnoma: **[docs/RAILWAY.md](docs/RAILWAY.md)**. Qisqasi:
 ### 5. Agent `.exe` (GitHub Releases)
 `v*` tag push qilinganda GitHub Actions `.exe` ni yig'ib Releases ga qo'yadi:
 ```bat
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.2.0
+git push origin v1.2.0
 ```
-Natija: `SinfNazorat.exe`, `SinfNazorat-windows-1.1.0.zip` (admin o'rnatuvchi bilan), `SHA256SUMS.txt`.
-Server `/download` 10 daqiqa ichida yangi versiyani o'zi oladi.
+Natija: `SinfNazorat.exe`, `SinfNazorat-windows-1.2.0.zip` (admin o'rnatuvchi bilan), `SHA256SUMS.txt`.
+Server `/download` 10 daqiqa ichida yangi versiyani o'zi oladi. Tekshirish: `https://<server>/download/info` →
+`{"version":"v1.2.0","ready":true,...}`.
 
 ### 6. Notebooklarga o'rnatish
 To'liq: **[docs/WINDOWS_INSTALL.md](docs/WINDOWS_INSTALL.md)**.
@@ -87,11 +102,13 @@ To'liq: **[docs/WINDOWS_INSTALL.md](docs/WINDOWS_INSTALL.md)**.
 
 | Harakat | Panel | Bot |
 |---|---|---|
-| Darsni boshlash / tugatish | ▶ Dars boshlash / ⏹ Dars tugatish | `/dars_boshla`, `/dars_tugat` |
+| Panelni kompyuterda ochish | Telegram panelida ↗ (Kompyuterda ochish) | `/panel` → 🖥 Kompyuterda ochish |
+| Darsni boshlash / tugatish | ▶ Dars boshlash / ⏹ Darsni tugatish | `/dars_boshla`, `/dars_tugat` |
+| Ekranimni ulashish | 📺 Ekranimni ulashish (faqat kompyuter brauzerida) | Favqulodda: `/ulashish_toxtat` |
 | Holat | Tepadagi online/offline/bloklangan | `/holat` |
 | Bitta notebookni bloklash / ochish | Kartadagi 🔒 Blokla / 🔓 Och | `/blokla ism`, `/och ism` (qisman ism yetadi) |
 | Hammasini | 🔒 Hammasini blokla / 🔓 Hammasini och | `/hammasini_blokla`, `/hammasini_och` |
-| Ekranni katta ko'rish | Kartani bosing | — |
+| Ekranni katta ko'rish | Kartani bosing; `←/→` keyingisi, `Esc` yopish | — |
 | O'quvchi qo'shish | ➕ → QR, havola, matn | `/havola` |
 | Yangi notebookni qabul qilish | 📥 Kutilayotganlar → ✅ / ❌ | Xabardagi ✅ Qabul / ❌ Rad |
 | Taqiqlangan ilovalar | ⚙️ → Ilovalar (blocklist / whitelist) | — |
@@ -107,6 +124,18 @@ vk, twitch, netflix, `.io` o'yinlari. Whitelist rejimida faqat ro'yxatdagilar (v
 **Xavfsizlik choralari:** dars `LESSON_MAX_MINUTES` dan keyin o'zi tugaydi (ustozga xabar boradi); agent server bilan
 aloqa 10 daqiqadan ko'p uzilsa o'zini ochadi; server qayta ishga tushsa dars va bloklashlar tiklanadi.
 
+### Panel kompyuter brauzerida
+Botda `/panel` (yoki `/start` dagi ikkinchi tugma) → **🖥 Kompyuterda ochish**. Havola **5 daqiqa** amal qiladi va
+**bir marta** ishlaydi; bosilganda brauzerda 12 soatlik xavfsiz sessiya ochiladi (HttpOnly, Secure cookie).
+Panel o'ng yuqorisida **Chiqish** — sessiyani bekor qiladi. Telegram ichidagi panel ham ishlashda davom etadi.
+
+### Ekranimni ulashish
+Kompyuter brauzeridagi panelda **📺 Ekranimni ulashish** → hammaga yoki tanlanganlarga, "Slayd/kod" yoki "Video" →
+**Ulashishni boshlash** → ekran yoki oynani tanlang. O'quvchilarda to'liq ekranli oyna ochiladi (yopib bo'lmaydi),
+tepada "Ustoz ekrani". **To'xtatish**, tabni yopish, internet uzilishi yoki dars tugashi — oyna darhol yopiladi.
+Ulashish paytida o'quvchilar thumbnail yubormaydi (trafik tejaladi), istasangiz "Thumbnaillar" ni yoqing.
+Trafik va Railway narxi: **[docs/SCREEN_SHARE.md](docs/SCREEN_SHARE.md)** (video — 20 notebookka ~58 Mbit/s!).
+
 ---
 
 ## Dasturchi uchun
@@ -120,6 +149,8 @@ tools\run_local.bat                            :: lokal: server + 5 soxta agent,
 tools\build_exe.bat [SERVER_URL] [VERSION]     :: .exe → build\dist\SinfNazorat.exe
 ```
 Lokal panel Telegramsiz ochiladi (`DEV_TEACHER_BYPASS=1`, faqat localhost; productionda majburan o'chiq).
+Agent oynalarini serversiz ko'rish: `tools\preview_agent_ui.py enroll|lock|indicator|share`;
+hujjat rasmlari: `tools\render_agent_mockups.py` (faqat Pillow). Panel skrinshotlari — Playwright, `docs/screenshots/`.
 Qo'lda tekshiruvlar (Windows): `tools\test_lock_windows.py --auto`, `tools\test_apps_windows.py`,
 `tools\test_watchdog.py [--exe …]`, `tools\test_selfinstall_exe.py <exe>`.
 CI: `.github/workflows/tests.yml` (har push: pytest + e2e, Linux va Windows), `release.yml` (`v*` tag → Releases).
@@ -128,5 +159,6 @@ CI: `.github/workflows/tests.yml` (har push: pytest + e2e, Linux va Windows), `r
 - [docs/RAILWAY.md](docs/RAILWAY.md) — server deploy, Volume, env, `GITHUB_TOKEN`
 - [docs/WINDOWS_INSTALL.md](docs/WINDOWS_INSTALL.md) — notebooklarga o'rnatish (o'quvchi o'zi / admin)
 - [docs/LIMITATIONS.md](docs/LIMITATIONS.md) — cheklovlar va takomillashtirish takliflari
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — protokol, ma'lumotlar modeli, ichki tuzilish
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — protokol, ma'lumotlar modeli, ichki tuzilish, dizayn tizimi
+- [docs/SCREEN_SHARE.md](docs/SCREEN_SHARE.md) — ekran ulashish: qanday ishlaydi, trafik hisobi, Railway egress
 - Mac agent — keyingi bosqich (9), hozircha faqat Windows.
