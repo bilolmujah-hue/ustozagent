@@ -154,6 +154,9 @@ class DesktopPlatform:
     def share_frame(self, jpeg: bytes) -> None:
         self.ui.share_frame(jpeg)
 
+    def set_share_shown_callback(self, cb) -> None:
+        self.ui.set_share_shown_callback(cb)
+
     def on_auth_failed(self, reason: str = "revoked") -> None:
         self._on_auth_failed(reason)
 

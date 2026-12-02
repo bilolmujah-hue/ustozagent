@@ -198,6 +198,9 @@ async def scenario(base: str, ws_base: str, restart_server) -> None:
         await t.send_frame(share_jpeg(i))
         await asyncio.sleep(0.3)
     await wait_for(lambda: all(p.share_frames for p, _ in agents), 5, "ustoz kadri agentlarga yetmadi")
+    await wait_for(lambda: t.state["share"].get("shown") == COUNT, 3, "1-kadr ko'rindi xabari kelmadi")
+    lat = t.state["share"]["latency_max_ms"]
+    ok(f"ekran ulashish: buyruqdan {COUNT} ta notebookda 1-kadr ko'ringuncha eng ko'pi {lat} ms (panelga keldi)")
     t4 = time.monotonic()
     await asyncio.sleep(3)
     assert not t.frames_since(t4, P.KIND_THUMB), "ulashish paytida thumbnail keldi"

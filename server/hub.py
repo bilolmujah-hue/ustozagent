@@ -77,7 +77,9 @@ class ShareState:
     frames: int = 0
     bytes_in: int = 0
     showing: set[int] = field(default_factory=set)  # oynani ko'rsatayotganini tasdiqlagan agentlar
-    bucket: TokenBucket = field(default_factory=lambda: TokenBucket(6, 12))
+    sent_at: dict[int, float] = field(default_factory=dict)   # agentga "share active" yuborilgan payt
+    first_ms: dict[int, int] = field(default_factory=dict)    # buyruqdan o'quvchi ekranida 1-kadrgacha (ms)
+    bucket: TokenBucket = field(default_factory=lambda: TokenBucket(8, 16))
 
 
 def parse_ids(msg: dict) -> list[int] | None:
@@ -524,7 +526,7 @@ class Hub:
         elif kind == "status":
             s.reported_locked = bool(msg.get("locked"))
         elif kind == "share_status":
-            self._share_status(s.device_id, bool(msg.get("showing")))
+            self._share_status(s.device_id, bool(msg.get("showing")), bool(msg.get("shown")))
         elif kind == "alert":
             if self.in_lesson(s.device_id):  # dars tashqarisida / darsda bo'lmagandan alert qabul qilinmaydi
                 await self.handle_agent_alert(s, msg)
@@ -870,15 +872,22 @@ class Hub:
         if not sh:
             return {"active": False}
         online = self.share_target_ids()
+        lat = sorted(sh.first_ms.values())
         return {
             "active": True, "mine": bool(teacher) and sh.owner.teacher is teacher,
             "owner": sh.owner.teacher.name, "targets": "all" if sh.targets is None else sorted(sh.targets),
             "thumbs": sh.thumbs, "started_at": sh.started_at,
             "online": len(online), "viewers": len(sh.showing.intersection(online)),
+            "target_ids": sorted(online), "viewer_ids": sorted(sh.showing.intersection(online)),
+            "shown": len(set(sh.first_ms).intersection(online)),  # 1-kadr haqiqatan ekranda ko'ringan
+            # birinchi kadr kechikishi: server buyruq olgan/agent qo'shilgan paytdan o'quvchi ekranida ko'ringuncha
+            "latency_ms": lat[len(lat) // 2] if lat else None, "latency_max_ms": lat[-1] if lat else None,
         }
 
     def _share_to_new_agent(self, s: AgentSession) -> None:
         if self.share and self.share_targets(s.device_id):
+            self.share.sent_at[s.device_id] = self.clock()
+            self.share.first_ms.pop(s.device_id, None)
             s.peer.send_json({"type": "share", "active": True})
             if self.share.frame:
                 s.peer.send_share(self.share.frame)
@@ -959,16 +968,19 @@ class Hub:
             self.agents[did].peer.send_share(sh.frame)
         return "ok"
 
-    def _share_status(self, device_id: int, showing: bool) -> None:
+    def _share_status(self, device_id: int, showing: bool, shown: bool = False) -> None:
         sh = self.share
         if not sh:
             return
-        before = len(sh.showing)
+        before = (len(sh.showing), len(sh.first_ms))
         if showing and self.share_targets(device_id):
             sh.showing.add(device_id)
+            if shown and device_id in sh.sent_at and device_id not in sh.first_ms:
+                sh.first_ms[device_id] = max(0, round((self.clock() - sh.sent_at[device_id]) * 1000))
+                log.info("ulashish: %s da 1-kadr %d ms", self.name_of(device_id), sh.first_ms[device_id])
         else:
             sh.showing.discard(device_id)
-        if len(sh.showing) != before:
+        if (len(sh.showing), len(sh.first_ms)) != before:
             self.broadcast_state()
 
     # ------------------------------------------------------------------ davriy tekshiruv

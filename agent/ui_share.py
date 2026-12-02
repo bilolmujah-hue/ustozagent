@@ -20,7 +20,7 @@ log = logging.getLogger("agent.share")
 
 SHARE_BG = "#05070B"
 LABEL_TEXT = "Ustoz ekrani"
-WAITING_TEXT = "Ustoz ekrani ochilmoqda…"
+WAITING_TEXT = "Ustoz ekrani yuklanmoqda…"
 
 
 def fit(img: Image.Image, w: int, h: int) -> Image.Image:
@@ -44,8 +44,10 @@ class ShareDecoder:
         self.dropped = 0
 
     def set_sizes(self, sizes: list[tuple[int, int]]) -> None:
+        """Oyna ochilganda. Oldinroq kelgan kadr kutib turgan bo'lsa — darhol ishlanadi."""
         with self._cv:
             self._sizes = list(sizes)
+            self._cv.notify()
 
     def submit(self, jpeg: bytes) -> None:
         with self._cv:
@@ -60,15 +62,16 @@ class ShareDecoder:
     def clear(self) -> None:
         with self._cv:
             self._data = None
+            self._sizes = []
 
     def _run(self) -> None:
         while True:
             with self._cv:
-                while self._data is None:
+                # Oyna hali ochilmagan bo'lsa (o'lchamlar yo'q) kadr TASHLANMAYDI — set_sizes ni kutadi.
+                # Aks holda birinchi kadr yo'qolib, ustoz ekrani qimirlamaguncha o'quvchi "yuklanmoqda" ni ko'radi.
+                while self._data is None or not self._sizes:
                     self._cv.wait()
                 data, self._data, sizes = self._data, None, list(self._sizes)
-            if not sizes:
-                continue
             try:
                 with Image.open(io.BytesIO(data)) as im:
                     im.draft("RGB", (max(w for w, _ in sizes), max(h for _, h in sizes)))
@@ -88,6 +91,7 @@ class ShareView:
         self._photos: list[ImageTk.PhotoImage] = []
         self._static: list = []
         self.frames_shown = 0
+        self.on_first_frame: Callable[[], None] | None = None  # birinchi kadr ko'rsatildi (kechikish o'lchovi)
         self.decoder = ShareDecoder(lambda imgs: self._call(self.show_images, imgs))
 
     @property
@@ -97,6 +101,7 @@ class ShareView:
     def open(self) -> None:
         if self.windows:
             return
+        self.frames_shown = 0
         monitors = []
         try:
             monitors = self._monitors()
@@ -157,6 +162,12 @@ class ShareView:
             photos.append(photo)
         self._photos = photos  # eskilari GC bilan bo'shaydi
         self.frames_shown += 1
+        if self.frames_shown == 1 and self.on_first_frame:
+            try:
+                self.root.update_idletasks()  # rasm haqiqatan chizilsin, keyin xabar beramiz
+                self.on_first_frame()
+            except Exception:
+                log.exception("on_first_frame")
 
     def lift(self) -> None:
         for win in self.windows:

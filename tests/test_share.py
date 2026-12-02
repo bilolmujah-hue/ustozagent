@@ -151,3 +151,49 @@ async def test_peer_share_latest_only():
     peer.close()
     await asyncio.wait_for(peer.writer(), 2)
     assert ws.sent == [bytes([4]) * 20] and peer.dropped_frames == 4
+
+
+async def test_share_latency_reported(hub, clock):
+    """Agent 1-kadrni ko'rsatgach share_status{shown} yuboradi → panelda "1-kadr N ms" va kim ko'rmoqda."""
+    ids, peers, sessions, tp, ts = await setup(hub, 2)
+    await hub.teacher_command(ts, {"type": "share_start", "targets": "all"})
+    clock.advance(0.18)
+    await hub.agent_text(sessions[0], {"type": "share_status", "showing": True, "shown": True})
+    clock.advance(0.1)
+    await hub.agent_text(sessions[1], {"type": "share_status", "showing": True})  # oyna ochildi, kadr hali yo'q
+    sh = tp.last("state")["share"]
+    assert sh["latency_ms"] == 180 and sh["latency_max_ms"] == 180 and sh["shown"] == 1
+    assert sh["viewer_ids"] == sorted(ids) and sh["target_ids"] == sorted(ids)
+    await hub.agent_text(sessions[1], {"type": "share_status", "showing": True, "shown": True})
+    sh = tp.last("state")["share"]
+    assert sh["shown"] == 2 and sh["latency_max_ms"] == 280
+    # kech qo'shilgan agent — o'zi "share active" olgan paytdan hisoblanadi
+    late = await hub.enroll("Kech", hash_token("late2"), "windows")
+    s = hub.agent_connected(late, FakePeer())
+    clock.advance(0.05)
+    await hub.agent_text(s, {"type": "share_status", "showing": True, "shown": True})
+    assert hub.share.first_ms[late] == 50
+
+
+def test_share_decoder_keeps_frame_until_window_opens():
+    """Oyna ochilishidan OLDIN kelgan kadr tashlanmaydi (avval yo'qolardi → o'quvchi "yuklanmoqda" da qolardi)."""
+    import io
+    import threading
+
+    import pytest
+    pytest.importorskip("tkinter")
+    from PIL import Image
+
+    from agent.ui_share import ShareDecoder
+
+    got, done = [], threading.Event()
+    dec = ShareDecoder(lambda imgs: (got.append([im.size for im in imgs]), done.set()))
+    buf = io.BytesIO()
+    Image.new("RGB", (1920, 1080), (10, 20, 30)).save(buf, "JPEG")
+    dec.submit(buf.getvalue())          # oyna hali yo'q
+    assert not done.wait(0.3)           # o'lchamsiz — kutadi (yo'qotmaydi)
+    dec.set_sizes([(1280, 720)])        # oyna ochildi
+    assert done.wait(3) and got == [[(1280, 720)]]
+    dec.clear()                          # yopildi — keyingi kadr yangi oynani kutadi
+    dec.submit(buf.getvalue())
+    assert not done.wait(0.0) or len(got) == 1

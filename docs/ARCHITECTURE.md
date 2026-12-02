@@ -276,10 +276,10 @@ Binary kadr `kind=3` (`KIND_SHARE`), `device_id=0`, ≤600 KB. Bitta vaqtda bitt
 | T→S | `share_start` | `targets: "all" \| [device_id]` (majburiy), `thumbs` | Boshlash (davom etayotganda — maqsadlarni yangilash). `targets` yo'q → rad |
 | T→S | `share_stop` / `share_thumbs` | — / `on` | To'xtatish / ulashish paytida thumbnail yoqish |
 | T→S | *binary* | header(kind=3) + JPEG | Ekran kadri (faqat o'zgarganda) |
-| S→T | `state.share` | `active, mine, owner, targets, thumbs, started_at, online, viewers` | Panel holati |
+| S→T | `state.share` | `active, mine, owner, targets, thumbs, started_at, online, viewers, target_ids, viewer_ids, shown, latency_ms, latency_max_ms` | Panel holati; `latency_*` — `share` yuborilganidan agentda 1-kadr chizilguncha (ms) |
 | S→A | `share` | `active` | Oynani ochish/yopish |
 | S→A | *binary* | header(kind=3) + JPEG | Kadr ("faqat oxirgisi" navbati) |
-| A→S | `share_status` | `showing` | "Nechta notebook ko'rmoqda" |
+| A→S | `share_status` | `showing`, `shown?` | "Nechta notebook ko'rmoqda"; `shown: true` — 1-kadr ekranda chizildi (kechikish o'lchovi) |
 
 Rejim: ulashish maqsadidagi agent `idle` (thumbnail yo'q), ustoz `share_thumbs on` qilsa `thumb`; `view` (big) ustun.
 To'xtash sabablari: `teacher`, `teacher_left` (ustoz WebSocket'i uzildi/timeout), `lesson_end`, `bot`

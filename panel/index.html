@@ -112,13 +112,19 @@
   </header>
 
   <div id="share-bar" class="share-bar" role="status" hidden>
-    <span class="share-live" aria-hidden="true"><svg class="i"><use href="#i-cast"/></svg></span>
+    <span class="live-pill"><i class="rec" aria-hidden="true"></i>Jonli efir</span>
+    <span id="share-time" class="share-time mono">00:00</span>
     <div class="share-info">
-      <b id="share-title">Ekraningiz ulashilmoqda</b>
+      <b id="share-title">Ekraningiz ko'rsatilmoqda</b>
       <span id="share-meta" class="muted"></span>
     </div>
-    <label class="switch" id="share-thumbs-wrap"><input type="checkbox" id="share-thumbs"><span class="switch-ui" aria-hidden="true"></span><span>Thumbnaillar</span></label>
-    <button id="share-stop" class="btn btn-danger btn-sm"><svg class="i"><use href="#i-stop"/></svg><span>To'xtatish</span></button>
+    <button id="share-viewers" class="btn btn-sm btn-ghost" aria-haspopup="menu"><svg class="i"><use href="#i-users"/></svg><span>0/0 ko'rmoqda</span></button>
+    <div id="share-preset" class="segmented seg-sm" role="radiogroup" aria-label="Sifat">
+      <label title="Slayd, kod, matn — 1920 px, tiniq"><input type="radio" name="share-preset" value="text" checked><span>Matn</span></label>
+      <label title="Video, animatsiya — silliqroq, 5 kadr/s"><input type="radio" name="share-preset" value="video"><span>Video</span></label>
+    </div>
+    <label class="switch" id="share-thumbs-wrap" title="Ulashish paytida o'quvchilar ekrani ham kelsin (trafik ko'payadi)"><input type="checkbox" id="share-thumbs"><span class="switch-ui" aria-hidden="true"></span><span>Kartalar</span></label>
+    <button id="share-stop" class="btn btn-danger btn-sm" title="To'xtatish (Esc)"><svg class="i"><use href="#i-stop"/></svg><span>To'xtatish</span><kbd>Esc</kbd></button>
   </div>
 
   <div class="layout">
@@ -269,26 +275,6 @@
           <p id="share-tg-text" class="muted small">Panelni Chrome yoki Edge'da oching — ekraningizni bir bosishda
             o'quvchilar notebookiga chiqarasiz.</p></div>
         <button id="share-open-desktop" class="btn btn-primary btn-block"><svg class="i"><use href="#i-external"/></svg><span>Kompyuterda ochish</span></button>
-      </div>
-      <div id="share-form">
-        <span class="field-label">Kimga</span>
-        <div class="segmented" role="radiogroup" aria-label="Kimga">
-          <label><input type="radio" name="share-to" value="all" checked><span>Hammaga</span></label>
-          <label><input type="radio" name="share-to" value="some"><span>Tanlanganlarga</span></label>
-        </div>
-        <ul id="share-pick" class="pick-list" hidden></ul>
-        <span class="field-label">Nima ko'rsatiladi</span>
-        <div class="choice-list" role="radiogroup" aria-label="Rejim">
-          <label class="choice"><input type="radio" name="share-preset" value="text" checked>
-            <span><b>Slayd, kod, matn</b><small class="muted">Aniq tasvir · 2 kadr/s · kam trafik</small></span></label>
-          <label class="choice"><input type="radio" name="share-preset" value="video">
-            <span><b>Video, animatsiya</b><small class="muted">Silliqroq · 4 kadr/s · ko'p trafik</small></span></label>
-        </div>
-        <label class="switch switch-row"><input type="checkbox" id="share-thumbs-start"><span class="switch-ui" aria-hidden="true"></span>
-          <span>O'quvchilar thumbnaillari ham kelsin</span></label>
-        <button id="share-start" class="btn btn-primary btn-block btn-lg"><svg class="i"><use href="#i-cast"/></svg><span>Ulashishni boshlash</span></button>
-        <p class="muted small">Brauzer qaysi ekran yoki oynani ulashishni so'raydi. O'quvchilar notebookida to'liq ekranli
-          oyna ochiladi; to'xtatsangiz, tabni yopsangiz yoki dars tugasa — darhol yopiladi.</p>
       </div>
     </div>
   </aside>

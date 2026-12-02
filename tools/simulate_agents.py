@@ -44,6 +44,9 @@ class SimPlatform:
         self.grabs = 0
         self.share = False                          # ustoz ekrani oynasi ochiqmi
         self.share_frames: list[int] = []           # olingan ustoz kadrlari hajmi (faqat soni/hajmi)
+        self.share_opened_at: float | None = None   # time.perf_counter() — oyna ochildi
+        self.share_first_at: float | None = None    # birinchi kadr "ko'rsatildi"
+        self._shown_cb = None
         self.app: tuple[str, str] | None = None     # faol oyna: (sarlavha, jarayon)
         self.bg_processes: list[str] = []           # fondagi jarayonlar
 
@@ -69,10 +72,19 @@ class SimPlatform:
 
     def set_share(self, active: bool) -> None:
         self.share = active
+        if active:
+            self.share_opened_at, self.share_first_at = time.perf_counter(), None
         logging.info("[%s] ustoz ekrani %s", self.name, "ochildi" if active else "yopildi")
+
+    def set_share_shown_callback(self, cb) -> None:
+        self._shown_cb = cb
 
     def share_frame(self, jpeg: bytes) -> None:
         self.share_frames.append(len(jpeg))
+        if self.share and self.share_first_at is None:
+            self.share_first_at = time.perf_counter()
+            if self._shown_cb:
+                self._shown_cb()
 
     def foreground(self) -> tuple[str, str] | None:
         return self.app

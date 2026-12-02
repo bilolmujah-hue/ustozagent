@@ -24,6 +24,7 @@ LOCK_SUBTITLE = "Ustoz ruxsat bergunicha biroz kuting."
 LOCK_NOTE = "Bu vaqtinchalik — ishingiz saqlanib qoladi."
 LOCK_BG = th.LOCK["bg"]
 INDICATOR_KEY = "#010203"  # Windows: shu rang shaffof (yumaloq burchaklar uchun)
+DRAIN_MS = 30  # boshqa oqimlardan kelgan buyruqlar navbati shu oraliqda o'qiladi (ustoz ekrani tez ochilsin)
 
 
 class _NoBlocker:
@@ -66,7 +67,7 @@ class TkUI:
         self.share = ShareView(self.root, self._monitors, self.call)
         self.share_on = False      # ustoz ekrani ko'rsatilmoqda (boshqa oqimdan o'qiladi)
         self._enforcing = False
-        self.root.after(100, self._drain)
+        self.root.after(DRAIN_MS, self._drain)
         self.root.after(1500, self._keep_on_top)
 
     # ---------------------------------------------------------------- thread-safe API
@@ -88,6 +89,9 @@ class TkUI:
     def set_share(self, active: bool) -> None:
         self.share_on = active
         self.call(self._set_share, active)
+
+    def set_share_shown_callback(self, cb) -> None:
+        self.share.on_first_frame = cb
 
     def share_frame(self, jpeg: bytes) -> None:
         """Tarmoq oqimidan: dekodlash ishchi oqimda, ko'rsatish Tk oqimida."""
@@ -115,7 +119,7 @@ class TkUI:
                     log.exception("UI buyrug'i xatosi")
         except queue.Empty:
             pass
-        self.root.after(100, self._drain)
+        self.root.after(DRAIN_MS, self._drain)
 
     def _keep_on_top(self) -> None:
         """Belgi va bloklash oynalarini doim tepada ushlab turish."""

@@ -62,6 +62,7 @@ class Platform(Protocol):
     # Ixtiyoriy (ustoz ekrani, tarmoq oqimidan; tez qaytishi kerak):
     #   set_share(active: bool) -> None
     #   share_frame(jpeg: bytes) -> None
+    #   set_share_shown_callback(cb) -> None   — birinchi kadr ekranda ko'ringanda cb() (istalgan oqimdan)
 
 
 class AgentClient:
@@ -91,9 +92,15 @@ class AgentClient:
         self._stop: asyncio.Event | None = None
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="capture")
         self._apps_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="apps")
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._share_shown = False
+        setter = getattr(platform, "set_share_shown_callback", None)
+        if setter:
+            setter(self.report_share_shown)
 
     # ------------------------------------------------------------ hayot sikli
     async def run_forever(self) -> None:
+        self._loop = asyncio.get_running_loop()
         self._wake, self._stop = asyncio.Event(), asyncio.Event()
         safety = asyncio.create_task(self._safety_loop())
         apps = asyncio.create_task(self._apps_loop())
@@ -254,10 +261,26 @@ class AgentClient:
         if active == self.share_active:
             return
         self.share_active = active
+        self._share_shown = False
         log.info("ustoz ekrani: %s", "ko'rsatilmoqda" if active else "yopildi")
         fn = getattr(self.platform, "set_share", None)
         if fn:
             fn(active)
+
+    def report_share_shown(self) -> None:
+        """UI oqimidan: ustoz ekranining birinchi kadri ko'rsatildi → server kechikishni hisoblaydi."""
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+
+        def send() -> None:
+            if self.share_active and not self._share_shown and self._ws:
+                self._share_shown = True
+                asyncio.ensure_future(self._send_json({"type": "share_status", "showing": True, "shown": True}))
+        try:
+            loop.call_soon_threadsafe(send)
+        except RuntimeError:
+            pass
 
     def _on_binary(self, data: bytes) -> None:
         if not self.share_active or len(data) > AGENT_WS_MAX_SIZE:
