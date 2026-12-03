@@ -121,9 +121,10 @@ async def teacher_ws(ws: WebSocket) -> None:
             await ws.close(CLOSE_RATE if banned else CLOSE_AUTH, "auth")
         return
     peer = WsPeer(ws)
-    events = await hub.db.recent_events(100)
+    room = hub.room_key_for(teacher)
+    events = await hub.db.recent_events(100, room=room)  # faqat o'z xonasining lentasi
     session = hub.teacher_connected(peer, teacher, events)
-    log.info("ustoz ulandi: %s", teacher.id)
+    log.info("ustoz ulandi: %s (%s, xona %s)", teacher.id, teacher.role, room)
     try:
         # binary: ustoz ekrani kadrlari (ulashish paytida)
         await _pump(ws, peer, lambda m: hub.teacher_command(session, m), lambda b: hub.teacher_frame(session, b))

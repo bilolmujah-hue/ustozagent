@@ -83,12 +83,15 @@ class FakeNotifier:
         self.alerts: list[tuple[str, int | None]] = []
         self.infos: list[str] = []
         self.enroll_requests: list[tuple[int, str]] = []
+        self.sent_to: list[tuple[str, list[int] | None]] = []   # (matn, qabul qiluvchilar)
 
-    async def alert(self, text: str, device_id: int | None) -> None:
+    async def alert(self, text: str, device_id: int | None, to: list[int] | None = None) -> None:
         self.alerts.append((text, device_id))
+        self.sent_to.append((text, to))
 
-    async def info(self, text: str) -> None:
+    async def info(self, text: str, to: list[int] | None = None) -> None:
         self.infos.append(text)
+        self.sent_to.append((text, to))
 
     async def enroll_request(self, device_id: int, name: str, platform: str, hm: str) -> None:
         self.enroll_requests.append((device_id, name))

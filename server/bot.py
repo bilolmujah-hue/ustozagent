@@ -1,4 +1,6 @@
-"""Telegram bot (aiogram 3, polling). Faqat TEACHER_IDS dagilarga javob beradi."""
+"""Telegram bot (aiogram 3, polling). Faqat bosh adminlar (TEACHER_IDS) va admin qo'shgan faol ustozlarga javob
+beradi (ruxsat har xabarda tekshiriladi — bloklangan ustoz darhol javob olmay qoladi). Har ustozning buyruqlari
+faqat o'z sinflariga ta'sir qiladi."""
 from __future__ import annotations
 
 import asyncio
@@ -13,9 +15,10 @@ from aiogram.types import (
 )
 
 from . import commands as cmd
+from .auth import ROLE_ADMIN
 from .config import Settings
 from .download import download_url, invite_text, qr_png
-from .hub import Hub
+from .hub import ADMIN_ROOM, Hub
 
 log = logging.getLogger(__name__)
 
@@ -27,7 +30,7 @@ BOT_COMMANDS = [
     BotCommand(command="och", description="Ochish: /och ism"),
     BotCommand(command="hammasini_blokla", description="Hammasini bloklash"),
     BotCommand(command="hammasini_och", description="Hammasini ochish"),
-    BotCommand(command="havola", description="O'quvchilar uchun yuklab olish havolasi + QR"),
+    BotCommand(command="havola", description="Sinflar uchun ulanish havolasi + QR"),
     BotCommand(command="panel", description="Panelni kompyuter brauzerida ochish (bir martalik havola)"),
     BotCommand(command="ulashish_toxtat", description="Ekran ulashishni favqulodda to'xtatish"),
     BotCommand(command="start", description="Panelni ochish"),
@@ -57,26 +60,26 @@ BROWSER_HINT = ("🖥 «Kompyuterda ochish» — panel kompyuterdagi brauzerda (
 
 
 class TelegramNotifier:
-    """Alertlarni hamma ustozlarga yuboradi."""
+    """Xabarlarni yuboradi: `to` — aniq qabul qiluvchilar (sinf egasi ustoz), None — bosh adminlar."""
 
     def __init__(self, bot: Bot, settings: Settings):
         self.bot, self.settings = bot, settings
 
-    async def _send(self, text: str, markup=None) -> None:
-        for chat_id in self.settings.teacher_ids:
+    async def _send(self, text: str, markup=None, to: list[int] | None = None) -> None:
+        for chat_id in (self.settings.teacher_ids if to is None else to):
             try:
                 await self.bot.send_message(chat_id, text, reply_markup=markup)
             except Exception as e:  # ustoz botni boshlamagan bo'lishi mumkin
                 log.warning("Telegram %s ga yuborilmadi: %s", chat_id, e)
 
-    async def alert(self, text: str, device_id: int | None) -> None:
+    async def alert(self, text: str, device_id: int | None, to: list[int] | None = None) -> None:
         markup = None
         if device_id is not None:
             markup = _kb([[("🔒 Blokla", f"lock:{device_id}"), ("E'tibor bermaslik", "ign")]])
-        await self._send(text, markup)
+        await self._send(text, markup, to)
 
-    async def info(self, text: str) -> None:
-        await self._send(text)
+    async def info(self, text: str, to: list[int] | None = None) -> None:
+        await self._send(text, None, to)
 
     async def enroll_request(self, device_id: int, name: str, platform: str, hm: str) -> None:
         os_name = {"windows": "Windows", "mac": "Mac", "sim": "simulyator"}.get(platform, platform)
@@ -91,9 +94,19 @@ def build_router(hub: Hub, settings: Settings, web_auth=None) -> Router:
         if web_auth is None or not settings.public_url.startswith("http"):
             return None
         return web_auth.login_url(web_auth.issue_login(m.from_user.id, m.from_user.full_name))
-    teacher_only = F.from_user.id.in_(settings.teacher_ids)
-    router.message.filter(teacher_only)       # begonalarga umuman javob yo'q
-    router.callback_query.filter(teacher_only)
+    def allowed(obj) -> bool:
+        user = getattr(obj, "from_user", None)
+        return bool(user) and hub.role_of(user.id) is not None
+
+    def rk(obj) -> int:
+        """Ustoz xonasi: bosh admin — umumiy admin xonasi, ustoz — o'z xonasi."""
+        return ADMIN_ROOM if hub.role_of(obj.from_user.id) == ROLE_ADMIN else obj.from_user.id
+
+    def is_admin(obj) -> bool:
+        return hub.role_of(obj.from_user.id) == ROLE_ADMIN
+
+    router.message.filter(allowed)       # begonalarga umuman javob yo'q
+    router.callback_query.filter(allowed)
 
     @router.message(CommandStart())
     async def start(m: Message) -> None:
@@ -104,7 +117,7 @@ def build_router(hub: Hub, settings: Settings, web_auth=None) -> Router:
                     menu_button=MenuButtonWebApp(text="Panel", web_app=WebAppInfo(url=settings.panel_url)))
             with contextlib.suppress(Exception):
                 await m.bot.set_my_commands(BOT_COMMANDS, scope=BotCommandScopeChat(chat_id=m.chat.id))
-        await m.answer("Assalomu alaykum! Sinf nazorat paneli:\n\n" + cmd.status_text(hub)
+        await m.answer("Assalomu alaykum! Sinf nazorat paneli:\n\n" + cmd.status_text(hub, rk(m))
                        + "\n\n" + BROWSER_HINT, reply_markup=_panel_kb(settings, login_url(m)))
 
     @router.message(Command("panel"))
@@ -121,45 +134,45 @@ def build_router(hub: Hub, settings: Settings, web_auth=None) -> Router:
 
     @router.message(Command("dars_boshla"))
     async def lesson_start(m: Message, command: CommandObject) -> None:
-        text = await cmd.start_lesson_command(hub, m.from_user.full_name, command.args or "")
+        text = await cmd.start_lesson_command(hub, m.from_user.full_name, command.args or "", rk(m))
         await m.answer(text, reply_markup=_panel_kb(settings))
 
     @router.message(Command("ulashish_toxtat"))
     async def share_stop(m: Message) -> None:
-        await m.answer(await cmd.stop_share_command(hub))
+        await m.answer(await cmd.stop_share_command(hub, rk(m)))
 
     @router.message(Command("dars_tugat"))
     async def lesson_stop(m: Message) -> None:
-        await m.answer(await cmd.stop_lesson_command(hub))
+        await m.answer(await cmd.stop_lesson_command(hub, rk(m)))
 
     @router.message(Command("holat"))
     async def status(m: Message) -> None:
-        await m.answer(cmd.status_text(hub))
+        await m.answer(cmd.status_text(hub, rk(m)))
 
     @router.message(Command("blokla"))
     async def lock(m: Message, command: CommandObject) -> None:
-        r = cmd.lock_command(hub, command.args or "", True)
+        r = cmd.lock_command(hub, command.args or "", True, rk(m))
         await m.answer(r.text, reply_markup=_kb(r.buttons))
 
     @router.message(Command("och"))
     async def unlock(m: Message, command: CommandObject) -> None:
-        r = cmd.lock_command(hub, command.args or "", False)
+        r = cmd.lock_command(hub, command.args or "", False, rk(m))
         await m.answer(r.text, reply_markup=_kb(r.buttons))
 
     @router.message(Command("hammasini_blokla"))
     async def lock_all(m: Message) -> None:
-        r = cmd.lock_all_prompt(hub, True)  # tasdiq so'raladi
+        r = cmd.lock_all_prompt(hub, True, rk(m))  # tasdiq so'raladi
         await m.answer(r.text, reply_markup=_kb(r.buttons))
 
     @router.message(Command("hammasini_och"))
     async def unlock_all(m: Message) -> None:
-        r = cmd.lock_all_prompt(hub, False)
+        r = cmd.lock_all_prompt(hub, False, rk(m))
         await m.answer(r.text, reply_markup=_kb(r.buttons))
 
     @router.callback_query(F.data.regexp(r"^(lockall|unlockall):(yes|no)$"))
     async def cb_lock_all(c: CallbackQuery) -> None:
         action, answer = c.data.split(":")
-        text = cmd.lock_all_command(hub, action == "lockall") if answer == "yes" else "Bekor qilindi"
+        text = cmd.lock_all_command(hub, action == "lockall", rk(c)) if answer == "yes" else "Bekor qilindi"
         await c.answer(text[:190])
         with contextlib.suppress(Exception):
             await c.message.edit_text(f"{c.message.text}\n→ {text}", reply_markup=None)
@@ -167,24 +180,44 @@ def build_router(hub: Hub, settings: Settings, web_auth=None) -> Router:
     @router.callback_query(F.data.regexp(r"^(lock|unlock):\d+$"))
     async def cb_lock(c: CallbackQuery) -> None:
         action, raw_id = c.data.split(":")
-        text = cmd.lock_by_id(hub, int(raw_id), action == "lock")
+        text = cmd.lock_by_id(hub, int(raw_id), action == "lock", rk(c))  # begona qurilma → topilmadi
         await c.answer(text[:190])
         with contextlib.suppress(Exception):
             await c.message.edit_reply_markup(reply_markup=None)
             await c.message.reply(text)
 
     @router.message(Command("havola"))
-    async def invite(m: Message) -> None:
-        url = download_url(settings)
+    async def invite(m: Message, command: CommandObject) -> None:
+        """/havola — o'z sinflarining havolalari (har biri o'z kodi bilan); /havola 7-A — faqat shu sinf."""
         if not settings.public_url.startswith("http"):
             await m.answer("PUBLIC_URL sozlanmagan.")
             return
-        await m.answer_photo(BufferedInputFile(qr_png(url), "sinf-nazorat-qr.png"), caption=invite_text(settings))
+        key = rk(m)
+        classes = [g for g in hub.group_list(key) if not g["is_default"]]
+        if command.args:
+            gid = hub.find_group(command.args, key)
+            classes = [hub.class_dict(gid)] if gid is not None else []
+            if not classes:
+                await m.answer(f"«{command.args.strip()}» sinfi topilmadi.")
+                return
+        if not classes:
+            if key != ADMIN_ROOM:
+                await m.answer("Sizda hali sinf yo'q. Panel → Sozlamalar → Sinflar bo'limida sinf yarating.")
+                return
+            url = download_url(settings)  # bosh admin: umumiy havola, so'rovlar tasdiq bilan
+            await m.answer_photo(BufferedInputFile(qr_png(url), "sinf-nazorat-qr.png"), caption=invite_text(settings))
+        for g in classes[:10]:
+            url = download_url(settings, g["code"])
+            await m.answer_photo(BufferedInputFile(qr_png(url), f"sinf-{g['code']}.png"),
+                                 caption=invite_text(settings, g["code"], g["name"]))
         if not settings.github_token:
             await m.answer("⚠️ Serverda GITHUB_TOKEN yo'q — havola hozircha fayl bermaydi (docs/RAILWAY.md).")
 
     @router.callback_query(F.data.regexp(r"^(approve|reject):\d+$"))
     async def cb_enroll(c: CallbackQuery) -> None:
+        if not is_admin(c):
+            await c.answer("Faqat bosh admin")
+            return
         action, raw_id = c.data.split(":")
         did = int(raw_id)
         name = hub.pending[did].name if did in hub.pending else f"#{did}"

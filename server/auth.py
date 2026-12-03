@@ -9,6 +9,7 @@ import secrets
 import time
 from collections import deque
 from dataclasses import dataclass
+from typing import Callable, Container
 from urllib.parse import parse_qsl
 
 from .config import Settings
@@ -19,15 +20,33 @@ DEV_TEACHER_ID = 0  # DEV bypass orqali kirgan "ustoz"
 
 # ---------------- Telegram WebApp initData ----------------
 
+ROLE_ADMIN, ROLE_TEACHER = "admin", "teacher"
+
+
 @dataclass
 class Teacher:
     id: int
     name: str
     via: str = "telegram"        # telegram | browser | dev
     sid_hash: str | None = None  # brauzer sessiyasi (chiqishda shu sessiyaning ulanishlari yopiladi)
+    role: str | None = None      # admin | teacher — server har so'rovda qayta hisoblaydi (Hub.role_of)
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == ROLE_ADMIN
 
 
-def verify_init_data(init_data: str, bot_token: str, teacher_ids: frozenset[int],
+class AllowedIds:
+    """`in` operatori: bosh adminlar (env TEACHER_IDS) + bazadagi faol ustozlar (dinamik, bloklansa darhol chiqadi)."""
+
+    def __init__(self, role_of: Callable[[int], str | None]):
+        self.role_of = role_of
+
+    def __contains__(self, uid) -> bool:
+        return isinstance(uid, int) and self.role_of(uid) is not None
+
+
+def verify_init_data(init_data: str, bot_token: str, teacher_ids: Container[int],
                      now: float | None = None, max_age: int = INIT_DATA_MAX_AGE) -> Teacher | None:
     """Telegram hujjatidagi algoritm:
     secret = HMAC_SHA256(key="WebAppData", msg=bot_token)
@@ -79,7 +98,7 @@ def authenticate_teacher(init_data: str, client_host: str | None, settings: Sett
         return teacher
     # DEV: Telegramsiz lokal sinov (productionda majburan o'chiq)
     if settings.bypass_allowed and is_loopback(client_host):
-        return Teacher(DEV_TEACHER_ID, "Dev ustoz", via="dev")
+        return Teacher(DEV_TEACHER_ID, "Dev ustoz", via="dev", role=ROLE_ADMIN)
     return None
 
 
@@ -148,18 +167,27 @@ class FailedAuthTracker:
             del self.banned[ip]
 
 
+def _role_fn(app_state) -> Callable[[int], str | None]:
+    hub = getattr(app_state, "hub", None)
+    if hub is not None:
+        return hub.role_of
+    ids = app_state.settings.teacher_ids
+    return lambda uid: ROLE_ADMIN if uid in ids else None
+
+
 async def resolve_teacher(app_state, init_data: str, cookie: str | None, client_host: str | None,
                           origin: str | None, fetch_site: str | None, host: str | None) -> Teacher | None:
-    """Telegram initData → brauzer sessiya cookie → DEV bypass (localhost)."""
+    """Telegram initData → brauzer sessiya cookie → DEV bypass (localhost). Rol (admin/teacher) shu yerda qo'yiladi."""
     settings: Settings = app_state.settings
-    teacher = verify_init_data(init_data, settings.bot_token, settings.teacher_ids)
-    if teacher:
-        return teacher
-    web = getattr(app_state, "web_auth", None)
-    if cookie and web is not None and web.request_ok(origin, fetch_site, host):
-        teacher = await web.get_session(cookie)
-        if teacher:
-            return teacher
+    role_of = _role_fn(app_state)
+    teacher = verify_init_data(init_data, settings.bot_token, AllowedIds(role_of))
+    if teacher is None:
+        web = getattr(app_state, "web_auth", None)
+        if cookie and web is not None and web.request_ok(origin, fetch_site, host):
+            teacher = await web.get_session(cookie)
+    if teacher is not None:
+        teacher.role = role_of(teacher.id)
+        return teacher if teacher.role else None
     if settings.bypass_allowed and is_loopback(client_host):
-        return Teacher(DEV_TEACHER_ID, "Dev ustoz", via="dev")
+        return Teacher(DEV_TEACHER_ID, "Dev ustoz", via="dev", role=ROLE_ADMIN)
     return None

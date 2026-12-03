@@ -432,6 +432,7 @@ button.feed-row { cursor: pointer; }
 .sheet-body { padding: 4px 16px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 @media (min-width: 760px) {
   .sheet { left: auto; top: 0; bottom: 0; width: 440px; max-height: none; border-radius: 0; border: 0; border-left: 1px solid var(--border); animation: sheet-in var(--t-slow) var(--ease); }
+  .sheet.sheet-wide { width: 620px; }
   .sheet-grip { display: none; }
   @keyframes sheet-in { from { transform: translateX(24px); opacity: 0; } }
 }
@@ -558,3 +559,20 @@ button.feed-row { cursor: pointer; }
 [role="tabpanel"] { display: flex; flex-direction: column; gap: 12px; }
 [role="tabpanel"][hidden] { display: none !important; }
 .feed-filters span { display: flex; align-items: center; justify-content: center; gap: 5px; }
+
+/* ---------------------------------------------------------------- sinflar va bosh admin (v2.0) */
+.select-wide { max-width: none; width: 100%; }
+.class-list li { flex-wrap: wrap; }
+.class-code { display: flex; align-items: center; gap: 6px; width: 100%; padding-left: 40px; font-size: 12px; color: var(--text-3); }
+.class-code b { font-family: var(--mono); color: var(--text-2); letter-spacing: .08em; }
+.add-row-wrap { flex-wrap: wrap; }
+.add-row-wrap .input[name=id] { flex: 0 1 150px; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.stat-tile { padding: 12px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+.stat-tile b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.stat-tile span { font-size: 12px; color: var(--text-3); }
+.admin-list li { flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.admin-list .grow-text { flex: 1; min-width: 140px; display: flex; flex-direction: column; gap: 2px; }
+.admin-list .grow-text small { color: var(--text-3); font-size: 12px; }
+.admin-list .select { max-width: 170px; }
+.badge-muted { background: var(--surface-2); color: var(--text-3); }

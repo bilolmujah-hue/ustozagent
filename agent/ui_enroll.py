@@ -20,7 +20,8 @@ INTRO = ("Bu dastur faqat dars vaqtida ishlaydi: ustoz ekraningizni ko'radi va k
 
 class EnrollWindow:
     def __init__(self, ui, server: str, ask_server: bool, submit: Callable[[str, str, str], dict],
-                 on_success: Callable[[dict, str], None], on_close: Callable[[], None], message: str = ""):
+                 on_success: Callable[[dict, str], None], on_close: Callable[[], None], message: str = "",
+                 code: str = ""):
         self.ui, self.submit, self.on_success, self.on_close = ui, submit, on_success, on_close
         self.ask_server = ask_server
         root = ui.root
@@ -44,7 +45,8 @@ class EnrollWindow:
         self.body = tk.Frame(win, bg=p["surface"], padx=round(32 * s), pady=round(28 * s))
         self.body.pack(fill="both", expand=True)
 
-        self.server_var, self.name_var, self.code_var = tk.StringVar(value=server), tk.StringVar(), tk.StringVar()
+        self.server_var, self.name_var, self.code_var = tk.StringVar(value=server), tk.StringVar(), tk.StringVar(value=code)
+        self.prefilled = bool(code)  # sinf havolasidan yuklangan: kod ko'rinib turadi, so'rov darhol qabul qilinadi
         self._build_form(message)
         win.bind("<Return>", lambda e: self._go())
         win.update_idletasks()
@@ -102,23 +104,29 @@ class EnrollWindow:
         self.code_link.pack(anchor="w")
         self.code_link.bind("<Button-1>", lambda e: self._reveal_code())
         self.code_link.bind("<Return>", lambda e: self._reveal_code())
+        if self.prefilled:
+            self._reveal_code()
 
         self.status = self._label(self.body, "", self.f_body, p["danger"], pady=(round(12 * s), 0))
         self.button = RoundButton(self.body, "Ro'yxatdan o'tish", self._go, width=self.width - round(64 * s),
                                   height=round(44 * s), scale=s, font=(self.f_label[0], 11, "bold"), palette=p)
         self.button.pack(pady=(round(10 * s), 0))
-        self._label(self.body, "So'rov ustozga boradi. Ustoz tasdiqlagach dastur o'zi ishlaydi.",
-                    self.f_small, p["muted"], pady=(round(10 * s), 0))
+        hint = ("Sinf kodi bor — noutbuk darhol sinfga qo'shiladi." if self.prefilled
+                else "So'rov ustozga boradi. Ustoz tasdiqlagach dastur o'zi ishlaydi.")
+        self._label(self.body, hint, self.f_small, p["muted"], pady=(round(10 * s), 0))
 
     def _reveal_code(self) -> None:
         p, s = self.p, self.s
         self.code_link.destroy()
-        self._label(self.code_box, "Ro'yxatdan o'tish kodi (ixtiyoriy)", self.f_label, p["text"], pady=(0, round(6 * s)))
-        self.code_field = Field(self.code_box, self.code_var, scale=s, font=self.f_input, palette=p, show="•")
+        self._label(self.code_box, "Sinf kodi" if self.prefilled else "Sinf yoki ro'yxatdan o'tish kodi (ixtiyoriy)",
+                    self.f_label, p["text"], pady=(0, round(6 * s)))
+        self.code_field = Field(self.code_box, self.code_var, scale=s, font=self.f_input, palette=p,
+                                show="" if self.prefilled else "•")
         self.code_field.pack(fill="x")
-        self._label(self.code_box, "Kod to'g'ri bo'lsa, ustoz tasdig'ini kutmasdan darhol ulanadi.",
+        self._label(self.code_box, "Kod to'g'ri bo'lsa, ustoz tasdig'ini kutmasdan darhol sinfga ulanadi.",
                     self.f_small, p["muted"], pady=(round(6 * s), 0))
-        self.code_field.focus()
+        if not self.prefilled:
+            self.code_field.focus()
 
     # ------------------------------------------------------------------ amallar
     def _go(self) -> None:

@@ -23,7 +23,7 @@ def enroll(server: str, name: str, code: str = "", platform: str = "windows", ti
             data = json.loads(resp.read())
     except urllib.error.HTTPError as e:
         if e.code == 403:
-            raise EnrollError("Ro'yxatdan o'tish kodi noto'g'ri. Kodni bilmasangiz, bo'sh qoldiring") from e
+            raise EnrollError("Sinf kodi noto'g'ri yoki eskirgan. Ustozdan yangi havola so'rang yoki kodni bo'sh qoldiring") from e
         if e.code == 429:
             raise EnrollError("Juda ko'p so'rov. 10 daqiqadan keyin qayta urining") from e
         if e.code == 422:

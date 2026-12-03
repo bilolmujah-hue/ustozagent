@@ -91,10 +91,15 @@ To'liq: **[docs/WINDOWS_INSTALL.md](docs/WINDOWS_INSTALL.md)**.
 
 **B. Administrator:** Releases dan zip → `install.bat` (admin) → ism yozish → qabul.
 
-### 7. Yangi ustoz qo'shish
-1. Yangi ustoz @userinfobot dan ID sini biladi.
-2. Railway → Variables → `TEACHER_IDS` ga vergul bilan qo'shing (masalan `111,222`) → server o'zi qayta ishga tushadi.
-3. Yangi ustoz botga `/start` yuboradi — panel tugmasi chiqadi. Alertlar hamma ustozga keladi.
+### 7. Rollar: bosh admin → ustozlar → sinflar → noutbuklar
+* **Bosh admin** — `TEACHER_IDS` dagi ID lar. Panelda 🛡 **Bosh admin** tugmasi: statistika, ustozlar, barcha sinflar va
+  noutbuklar; ustozni qo'shish / bloklash / o'chirish, sinfni ustozga biriktirish, noutbukni ko'chirish / o'chirish.
+* **Ustoz qo'shish:** ustoz @userinfobot dan ID sini biladi → Bosh admin → Ustozlar → ID + ism → «Qo'shish».
+  Server qayta ishga tushmaydi. Ustoz botga `/start` yuboradi.
+* **Ustoz** faqat o'z sinflarini ko'radi (serverda tekshiriladi): Sozlamalar → Sinflar → «7A» yaratadi. Har sinfning
+  o'z kodi va havolasi (`/d/<KOD>`) bor — shu havoladan yuklangan dastur noutbukni avtomatik shu sinfga qo'shadi.
+  Botda `/havola` — sinflaringizning havolasi va QR kodi. Ogohlantirishlar faqat sinf egasiga keladi.
+* Eski noutbuklar yangilanishdan keyin **«Default»** sinfida (bosh admin) — ularni kerakli sinfga ko'chiring.
 
 ---
 

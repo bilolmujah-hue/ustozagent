@@ -99,6 +99,8 @@ async def test_share_stops_on_teacher_disconnect_lesson_end_and_bot(hub):
 
 
 async def test_share_rules(hub):
+    # ikkala ustoz — bosh admin (umumiy admin xonasi); oddiy ustozlar alohida xonada (test_roles.py)
+    hub.settings.teacher_ids = frozenset({111, 222})
     ids, peers, sessions, tp, ts = await setup(hub, 1)
     other = hub.teacher_connected(FakePeer(), T2)
     await hub.teacher_command(ts, {"type": "share_start", "targets": "all"})

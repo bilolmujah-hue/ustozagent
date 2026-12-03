@@ -355,13 +355,13 @@ class TkUI:
 
     # ---------------------------------------------------------------- ro'yxatdan o'tish
     def show_enroll(self, server: str, ask_server: bool, submit: Callable[[str, str, str], dict],
-                    on_success: Callable[[dict, str], None], message: str = "") -> None:
+                    on_success: Callable[[dict, str], None], message: str = "", code: str = "") -> None:
         """submit(server, name, code) ishchi oqimda chaqiriladi; xato bo'lsa Exception(matn) tashlaydi."""
         if self.enroll_window is not None:
             return
         from .ui_enroll import EnrollWindow
         self.enroll_window = EnrollWindow(self, server, ask_server, submit, on_success,
-                                          on_close=self.root.quit, message=message)  # yopilsa dastur chiqadi
+                                          on_close=self.root.quit, message=message, code=code)  # yopilsa chiqadi
 
 
 def _dot_image(size: int, color: str, bg: str, glow: bool) -> Image.Image:

@@ -68,7 +68,8 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
         hub = Hub(db, settings, used_notifier)
         await hub.load()
         tracker = FailedAuthTracker()
-        web_auth = WebAuth(db, settings)
+        # brauzer sessiyasi: bosh admin yoki faol (bloklanmagan) ustoz — har so'rovda tekshiriladi
+        web_auth = WebAuth(db, settings, allowed=lambda uid: hub.role_of(uid) is not None)
         await web_auth.open()
         app.state.web_auth = web_auth
         app.state.settings, app.state.hub, app.state.db, app.state.auth_tracker = settings, hub, db, tracker
@@ -78,6 +79,9 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
         cache_dir = Path(settings.database_path).resolve().parent / "agent" \
             if settings.database_path != ":memory:" else Path("data") / "agent"
         app.state.downloads = AgentDownloads(settings, cache_dir)
+        if settings.bypass_requested_in_prod:
+            log.error("XAVFSIZLIK: DEV_TEACHER_BYPASS=1 productionda — e'tiborsiz qoldirildi (panelga faqat "
+                      "Telegram/brauzer sessiyasi bilan kiriladi). Railway → Variables dan o'chiring.")
         if settings.is_production:
             for problem in settings.problems():
                 log.warning("SOZLAMA: %s", problem)
@@ -85,7 +89,7 @@ def create_app(settings: Settings | None = None, notifier: Notifier | None = Non
         if settings.bypass_allowed:
             log.warning("DEV_TEACHER_BYPASS yoqilgan — faqat localhost uchun! Productionda ishlatmang.")
         if not settings.enroll_code:
-            log.warning("ENROLL_CODE bo'sh — yangi qurilmalar ro'yxatdan o'ta olmaydi")
+            log.info("ENROLL_CODE bo'sh — o'quvchilar sinf kodi bilan yoki bosh admin tasdig'i bilan ulanadi")
         if runner:
             runner.attach(hub, web_auth)
             await runner.start()

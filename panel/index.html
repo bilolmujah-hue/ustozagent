@@ -92,6 +92,7 @@
         <button id="btn-feed" class="icon-btn feed-toggle" title="Ogohlantirishlar" aria-label="Ogohlantirishlar">
           <svg class="i"><use href="#i-bell"/></svg><span id="feed-count" class="count" hidden>0</span></button>
         <button id="btn-settings" class="icon-btn" title="Sozlamalar" aria-label="Sozlamalar"><svg class="i"><use href="#i-sliders"/></svg></button>
+        <button id="btn-admin" class="icon-btn" title="Bosh admin: ustozlar, sinflar, noutbuklar" aria-label="Bosh admin paneli" hidden><svg class="i"><use href="#i-shield"/></svg></button>
         <button id="btn-theme" class="icon-btn" title="Mavzu" aria-label="Yorug' / qorong'i mavzu" hidden>
           <svg class="i theme-dark"><use href="#i-sun"/></svg><svg class="i theme-light"><use href="#i-moon"/></svg></button>
         <button id="btn-desktop" class="icon-btn" title="Kompyuterda ochish" aria-label="Kompyuterda ochish" hidden><svg class="i"><use href="#i-external"/></svg></button>
@@ -220,7 +221,7 @@
     <button id="sel-share" class="btn btn-sm"><svg class="i"><use href="#i-cast"/></svg><span>Ekranimni ko'rsat</span></button>
     <button id="sel-add" class="btn btn-sm"><svg class="i"><use href="#i-user-plus"/></svg><span>Darsga qo'sh</span></button>
     <button id="sel-remove" class="btn btn-sm"><svg class="i"><use href="#i-user-minus"/></svg><span>Darsdan chiqar</span></button>
-    <button id="sel-group" class="btn btn-sm" aria-haspopup="menu"><svg class="i"><use href="#i-users"/></svg><span>Guruh</span></button>
+    <button id="sel-group" class="btn btn-sm" aria-haspopup="menu"><svg class="i"><use href="#i-users"/></svg><span>Sinf</span></button>
     <button id="sel-clear" class="icon-btn" title="Tanlovni bekor qilish (Esc)" aria-label="Tanlovni bekor qilish"><svg class="i"><use href="#i-x"/></svg></button>
   </div>
 
@@ -232,12 +233,15 @@
     <div class="panel-head"><h2 id="invite-h">O'quvchi qo'shish</h2><span class="grow"></span>
       <button class="icon-btn" data-close="invite" aria-label="Yopish"><svg class="i"><use href="#i-x"/></svg></button></div>
     <div class="sheet-body">
-      <p class="muted">O'quvchi notebookda havolani ochib dasturni o'rnatadi va ismini yozadi. So'rov shu yerda va botda
-        chiqadi — siz qabul qilasiz.</p>
+      <p id="invite-intro" class="muted">Har sinfning o'z havolasi bor. O'quvchi notebookda havolani ochib dasturni
+        o'rnatadi va ismini yozadi — noutbuk darhol shu sinfga qo'shiladi.</p>
+      <label class="field-label" for="invite-class">Sinf</label>
+      <select id="invite-class" class="select select-wide"></select>
+      <p id="invite-code" class="muted small"></p>
       <div class="qr-card"><img id="invite-qr" alt="Yuklab olish havolasi QR kodi" width="200" height="200"></div>
       <a id="invite-url" class="link-box mono" target="_blank" rel="noopener"></a>
       <p id="invite-status" class="muted small"></p>
-      <label class="field-label" for="invite-text">Guruhga yuborish uchun matn</label>
+      <label class="field-label" for="invite-text">Sinf guruhiga yuborish uchun matn</label>
       <textarea id="invite-text" class="textarea" rows="8" readonly></textarea>
       <div class="row-2">
         <button id="invite-copy" class="btn btn-primary"><svg class="i"><use href="#i-copy"/></svg><span>Nusxalash</span></button>
@@ -255,7 +259,7 @@
       <span class="field-label">Qaysi o'quvchilar bilan</span>
       <div class="segmented" role="radiogroup" aria-label="Qaysi o'quvchilar bilan">
         <label><input type="radio" name="lesson-to" value="all" checked><span>Hammasi</span></label>
-        <label><input type="radio" name="lesson-to" value="group"><span>Guruh</span></label>
+        <label><input type="radio" name="lesson-to" value="group"><span>Sinf</span></label>
         <label><input type="radio" name="lesson-to" value="pick"><span>Tanlash</span></label>
       </div>
       <div id="lesson-groups" class="choice-list" hidden></div>
@@ -292,7 +296,7 @@
     <div class="tabs" role="tablist">
       <button class="tab" role="tab" aria-selected="true" data-tab="tab-apps">Ilovalar</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="tab-students">O'quvchilar</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="tab-groups">Guruhlar</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="tab-groups">Sinflar</button>
     </div>
     <div class="sheet-body">
       <section id="tab-apps" role="tabpanel">
@@ -316,9 +320,45 @@
         <ul id="student-list" class="student-list"></ul>
       </section>
       <section id="tab-groups" role="tabpanel" hidden>
-        <p class="muted small">Guruh (sinf) — masalan 7-A. Darsni bir bosishda shu guruh bilan boshlaysiz.</p>
-        <form id="group-add" class="add-row"><input class="input" placeholder="Yangi guruh: 7-A" maxlength="32" aria-label="Yangi guruh nomi"><button class="btn"><svg class="i"><use href="#i-plus"/></svg><span>Qo'shish</span></button></form>
-        <ul id="group-list" class="student-list"></ul>
+        <p class="muted small">Sinf — masalan 7A. Har sinfning o'z ulanish kodi va havolasi bor: shu havoladan o'rnatilgan
+          noutbuk avtomatik shu sinfga tushadi. Darsni bir bosishda sinf bilan boshlaysiz.</p>
+        <form id="group-add" class="add-row"><input class="input" placeholder="Yangi sinf: 7A" maxlength="32" aria-label="Yangi sinf nomi"><button class="btn"><svg class="i"><use href="#i-plus"/></svg><span>Qo'shish</span></button></form>
+        <ul id="group-list" class="student-list class-list"></ul>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Bosh admin -->
+  <aside id="admin" class="sheet sheet-wide" role="dialog" aria-modal="true" aria-labelledby="admin-h" hidden>
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="panel-head"><h2 id="admin-h">Bosh admin</h2><span class="grow"></span>
+      <button class="icon-btn" data-close="admin" aria-label="Yopish"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-tab="tab-a-stats">Statistika</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="tab-a-teachers">Ustozlar</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="tab-a-classes">Sinflar</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="tab-a-devices">Noutbuklar</button>
+    </div>
+    <div class="sheet-body">
+      <section id="tab-a-stats" role="tabpanel">
+        <div id="admin-stats" class="stat-grid"></div>
+        <p class="muted small">Ustozlar faqat o'z sinflarini ko'radi. «Default» va egasiz sinflar — bosh adminlarniki
+          (asosiy paneldagi qurilmalar shular).</p>
+      </section>
+      <section id="tab-a-teachers" role="tabpanel" hidden>
+        <p class="muted small">Ustozni Telegram ID si bilan qo'shing (ustoz @userinfobot ga yozib bilib oladi). Qo'shilgach u
+          botda /start yuboradi va faqat o'z sinflarini ko'radi.</p>
+        <form id="teacher-add" class="add-row add-row-wrap">
+          <input class="input mono" name="id" inputmode="numeric" pattern="[0-9]{3,13}" placeholder="Telegram ID" aria-label="Telegram ID" required>
+          <input class="input" name="name" maxlength="64" placeholder="Ism familiya" aria-label="Ustoz ismi" required>
+          <button class="btn"><svg class="i"><use href="#i-plus"/></svg><span>Qo'shish</span></button></form>
+        <ul id="admin-teachers" class="student-list admin-list"></ul>
+      </section>
+      <section id="tab-a-classes" role="tabpanel" hidden>
+        <ul id="admin-classes" class="student-list admin-list"></ul>
+      </section>
+      <section id="tab-a-devices" role="tabpanel" hidden>
+        <ul id="admin-devices" class="student-list admin-list"></ul>
       </section>
     </div>
   </aside>

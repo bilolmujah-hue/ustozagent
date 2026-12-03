@@ -64,6 +64,10 @@ tests/  pytest
 
 Token: `secrets.token_urlsafe(32)` → serverda faqat `sha256(token)` hex. Solishtirish `hmac.compare_digest`.
 
+v2.0 (rollar): `teachers(id PK = Telegram ID, name, status active|blocked, created_at, added_by)`,
+`classes(id, teacher_id NULL = bosh admin, name, code UNIQUE, is_default, created_at)`, `devices.class_id`,
+`events.room`. Batafsil — 16-bo'lim.
+
 Xotiradagi holat (`Hub`): `lesson {started_at, ends_at}`, `agents {device_id → AgentSession}`,
 `teachers {TeacherSession}`, `locked set`, `thumbs {device_id → bytes}`, `viewing (teacher → device_id)`,
 `offline_since`, `seen_in_lesson`.
@@ -334,3 +338,48 @@ A'zolar, sarlavha va `lesson_all` `settings.live` da saqlanadi (server qayta ish
 bazaga `ALTER TABLE`). REST: `GET/POST /api/groups`, `PATCH/DELETE /api/groups/{id}`, `PUT /api/device-group
 {device_ids, group_id|null}`. Bot: `/dars_boshla 7-A` (nom bo'yicha), `/holat` da "darsda emas" belgisi,
 `/blokla` faqat a'zolarni taklif qiladi, `/hammasini_blokla` inline tasdiq so'raydi.
+
+## 16. Rollar: bosh admin → ustozlar → sinflar → noutbuklar (v2.0)
+
+**Rollar** (`Hub.role_of`): `admin` — env `TEACHER_IDS`; `teacher` — `teachers` jadvalidagi faol ustoz; boshqalar — hech
+narsa (bot jim, REST 401, WS fatal). Ruxsat har so'rovda tekshiriladi: bloklangan ustozning ochiq paneli darhol
+yopiladi (`CLOSE_AUTH`), brauzer sessiyalari o'chiriladi, darsi tugaydi (o'quvchilar ochiladi).
+
+**Xonalar** (`Room`). Darsning jonli holati (dars, a'zolar, bloklanganlar, ekran ulashish, panel ulanishlari, policy)
+endi global emas — har ustozning o'z xonasi (`room = teacher_id`), bosh adminlar umumiy `ADMIN_ROOM = 0` da.
+Qurilmaning xonasi = sinfi egasining xonasi (`class_room_key`: egasiz / egasi admin / egasi o'chirilgan → `ADMIN_ROOM`).
+Hamma narsa xona chegarasida: `state` (faqat o'z qurilmalari va sinflari; `pending` faqat admin xonasida), kadrlar,
+lenta (`events.room`), alertlar (`notifier.alert(..., to=[ustoz])`; admin xonasi — `to=None` → `TEACHER_IDS`),
+buyruqlar (`teacher_command` begona `device_id` ni "Qurilma topilmadi" bilan rad etadi; `view` jim e'tiborsiz),
+bot buyruqlari (`commands.*(key=...)`). Ikki ustozning darsi bir vaqtda, mustaqil ishlaydi. Policy ham xonaga xos
+(`settings["policy:<teacher_id>"]`, yo'q bo'lsa admin policy nusxasi). `settings.live = {"rooms": {key: {...}}}`
+(eski bitta-dars formati admin xonasiga tiklanadi).
+
+**Sinflar.** Har sinfda 8 belgili kod (`ABCDEFGHJKMNPQRSTUVWXYZ23456789`, 0/O/1/I yo'q). Nom ustoz ichida unikal.
+«Default» (`is_default`) — bosh adminniki, o'chmaydi; o'chirilgan sinf noutbuklari shu yerga o'tadi.
+Noutbuk boshqa ustozga ko'chirilsa eski darsdan chiqadi (agentga `lesson false`, qotib qolmaydi) va yangi policy oladi.
+
+**Ro'yxatdan o'tish:** `code` = sinf kodi → darhol shu sinfga; = `ENROLL_CODE` → darhol «Default»; bo'sh → bosh admin
+tasdig'i (`pending`); noto'g'ri → 403 + IP limit. Sinf havolasi `/d/<KOD>` → `.exe` `SinfNazorat-<KOD>.exe` nomi bilan;
+agent kodni fayl nomidan o'qiydi (`agent/joincode.py`) va o'rnatilgan nusxaga `--join KOD` bilan uzatadi —
+ro'yxatdan o'tish oynasida kod ko'rinib turadi. Kod tarqalsa — «Yangi kod» (`POST /api/groups/{id}/code`).
+
+**REST** (egalik serverda; begona obyekt — 404, mavjudligi ham oshkor emas):
+
+| Endpoint | Kim | Izoh |
+|---|---|---|
+| `GET/POST /api/groups`, `PATCH/DELETE /api/groups/{id}`, `POST /api/groups/{id}/code` | ustoz — o'zinikini | admin yaratgan sinf egasiz |
+| `PUT /api/device-group` | ustoz — o'z sinflari orasida | `group_id: null` faqat admin (= «Default») |
+| `PATCH/DELETE /api/devices/{id}`, `GET/PUT /api/policy`, `GET /api/invite?group_id=` | o'z xonasi | |
+| `POST /api/devices/{id}/approve?group_id=` | bosh admin | |
+| `GET /api/admin/overview` | bosh admin | stats, admins, teachers, classes, devices, pending |
+| `POST /api/admin/teachers`, `PATCH/DELETE /api/admin/teachers/{id}` | bosh admin | o'chirilgan ustoz sinflari adminga o'tadi |
+| `PATCH /api/admin/classes/{id}` `{teacher_id}` | bosh admin | sinfni ustozga biriktirish |
+
+**Migratsiya** (`PRAGMA user_version` 1 → 2, ma'lumot yo'qolmaydi): `groups` → `classes` (o'sha `id`, egasiz, yangi kod),
+`devices.class_id = group_id`, guruhsiz tasdiqlangan qurilmalar → «Default». Takroriy ochilish xavfsiz (idempotent).
+
+**DEV_TEACHER_BYPASS.** Faqat lokal: production (`RAILWAY_ENVIRONMENT*` yoki tashqi `PUBLIC_URL`) da berilsa ham
+majburan o'chiriladi, logga `XAVFSIZLIK` xatosi va `problems()` ga ogohlantirish yoziladi; bundan tashqari faqat
+loopback IP dan ishlaydi.
+

@@ -15,6 +15,7 @@ from . import build_info, config, selfinstall, watchdog
 from .capture import ScreenGrabber
 from .client import AgentClient
 from .enroll import enroll
+from .joincode import clean_code, code_from_filename
 
 log = logging.getLogger("agent")
 PLATFORM_NAME = "mac" if sys.platform == "darwin" else "windows"
@@ -193,16 +194,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--portable", action="store_true",
                    help="o'zini %%LOCALAPPDATA%% ga o'rnatmasdan shu joydan ishlash (test)")
     p.add_argument("--uninstall", action="store_true", help="admin'siz o'rnatishni o'chirish")
+    p.add_argument("--join", help="sinf ulanish kodi (odatda fayl nomidan: SinfNazorat-<KOD>.exe)")
     p.add_argument("--version", action="version", version=build_info.VERSION)
     args = p.parse_args(argv)
 
     cfg_path = args.config or config.default_config_path()
+    # sinf kodi: --join yoki fayl nomi. O'rnatilgan nusxa boshqa nomda — shuning uchun passthrough orqali uzatiladi
+    join_code = clean_code(args.join) or (code_from_filename(sys.executable) if watchdog.frozen() else None)
     # agent ↔ guard qayta ishga tushirganda shu argumentlar uzatiladi
     passthrough = ((["--server", args.server] if args.server else [])
                    + (["--config", str(args.config)] if args.config else [])
                    + (["--debug"] if args.debug else [])
                    + (["--watchdog"] if args.watchdog else [])
-                   + (["--portable"] if args.portable else []))
+                   + (["--portable"] if args.portable else [])
+                   + (["--join", join_code] if join_code else []))
     if args.guard:
         setup_logging(args.debug, "guard.log")
         return watchdog.run_guard(passthrough, cfg_path, lambda: config.load(cfg_path).enrolled)
@@ -262,7 +267,8 @@ def main(argv: list[str] | None = None) -> int:
             start_client(c)
 
         current = cfg.effective_server
-        ui.show_enroll(current, ask_server=not current, submit=submit, on_success=on_success, message=message)
+        ui.show_enroll(current, ask_server=not current, submit=submit, on_success=on_success, message=message,
+                       code=join_code or "")
 
     def on_auth_failed(reason: str = "revoked") -> None:  # tarmoq oqimidan
         try:

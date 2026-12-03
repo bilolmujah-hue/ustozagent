@@ -102,7 +102,8 @@ def test_browser_login_flow(client):
     client.cookies.clear()
     hdr = {"cookie": f"{COOKIE_NAME}={sid}"}
     me = client.get("/api/me", headers={**hdr, "sec-fetch-site": "same-origin"})
-    assert me.json() == {"id": TEACHER_ID, "name": "Ustoz Aka", "via": "browser"}
+    assert me.json() == {"id": TEACHER_ID, "name": "Ustoz Aka", "via": "browser",
+                         "role": "admin"}
     assert client.get("/api/policy", headers={**hdr, "sec-fetch-site": "cross-site"}).status_code == 401
     with client.websocket_connect("/ws/teacher", headers={**hdr, **ORIGIN}) as ws:
         ws.send_json({"type": "auth", "init_data": ""})

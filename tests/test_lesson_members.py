@@ -114,7 +114,7 @@ async def test_lesson_start_variants_and_errors(hub):
     await hub.teacher_command(ts, {"type": "lesson_start", "members": [999]})
     assert tp.last("error")["message"] == "Hech kim tanlanmagan" and not hub.lesson_active
     await hub.teacher_command(ts, {"type": "lesson_start", "group_id": 42})
-    assert tp.last("error")["message"] == "Guruh topilmadi"
+    assert tp.last("error")["message"] == "Sinf topilmadi"
     await hub.teacher_command(ts, {"type": "lesson_start"})  # eski panel: hammasi
     assert hub.members == set(ids) and hub.lesson_all
     # "hammasi" bilan boshlangan darsga yangi qabul qilingan qurilma ham kiradi
@@ -126,15 +126,16 @@ async def test_groups_and_group_lesson(hub):
     ids, peers, sessions, tp, ts = await setup(hub, 4)
     g7a, err = await hub.create_group("  7-A ")
     assert err is None and g7a["name"] == "7-A"
-    assert (await hub.create_group("7-a"))[1] == "Bunday guruh bor"
-    assert (await hub.create_group("   "))[1] == "Guruh nomi bo'sh"
+    assert (await hub.create_group("7-a"))[1] == "Bunday sinf bor"
+    assert (await hub.create_group("   "))[1] == "Sinf nomi bo'sh"
     g7b, _ = await hub.create_group("7-B")
     assert await hub.set_group([ids[0], ids[1]], g7a["id"]) == (2, None)
     assert await hub.set_group([ids[2]], g7b["id"]) == (1, None)
-    assert await hub.set_group([ids[3]], 999) == (0, "Guruh topilmadi")
+    assert await hub.set_group([ids[3]], 999) == (0, "Sinf topilmadi")
     assert await hub.set_group([], g7a["id"]) == (0, "Hech kim tanlanmagan")
     st = tp.last("state")
-    assert [(g["name"], g["count"]) for g in st["groups"]] == [("7-A", 2), ("7-B", 1)]
+    # "Default" — doim birinchi (qolgan o'quvchilar shu yerda)
+    assert [(g["name"], g["count"]) for g in st["groups"]] == [("Default", 1), ("7-A", 2), ("7-B", 1)]
     assert {d["id"]: d["group_id"] for d in st["devices"]}[ids[0]] == g7a["id"]
     # guruh bilan dars: faqat guruh a'zolari, sarlavha — guruh nomi
     await hub.teacher_command(ts, {"type": "lesson_start", "group_id": g7a["id"]})
@@ -145,10 +146,12 @@ async def test_groups_and_group_lesson(hub):
     assert late not in hub.members  # tanlab boshlangan darsga avtomatik qo'shilmaydi
     await hub.stop_lesson()
     # nomini o'zgartirish / o'chirish
-    assert await hub.rename_group(g7b["id"], "7-A") == "Bunday guruh bor"
+    assert await hub.rename_group(g7b["id"], "7-A") == "Bunday sinf bor"
     assert await hub.rename_group(g7b["id"], "8-B") is None and hub.groups[g7b["id"]] == "8-B"
     assert await hub.delete_group(g7a["id"])
-    assert hub.devices[ids[0]].group_id is None and not await hub.delete_group(g7a["id"])
+    # o'chirilgan sinf o'quvchilari "Default" ga o'tadi (hech kim yo'qolmaydi); "Default" o'chmaydi
+    assert hub.devices[ids[0]].group_id == hub.default_class and not await hub.delete_group(g7a["id"])
+    assert not await hub.delete_group(hub.default_class)
 
 
 async def test_members_survive_restart(hub, clock, notifier):
@@ -162,7 +165,7 @@ async def test_members_survive_restart(hub, clock, notifier):
     h2 = Hub(hub.db, hub.settings, notifier, clock=clock)
     await h2.load()
     assert h2.members == {ids[0], ids[2]} and h2.locked == {ids[2]} and not h2.lesson_all
-    assert h2.devices[ids[2]].group_id == g["id"] and h2.groups == {g["id"]: "9-V"}
+    assert h2.devices[ids[2]].group_id == g["id"] and h2.groups == {hub.default_class: "Default", g["id"]: "9-V"}
     p = FakePeer()
     h2.agent_connected(ids[1], p)
     assert p.last("welcome")["lesson"]["active"] is False and p.last("welcome")["locked"] is False
@@ -196,7 +199,8 @@ def test_groups_rest(tmp_path, monkeypatch):
         g = c.post("/api/groups", json={"name": "7-A"}).json()
         assert c.post("/api/groups", json={"name": "7-a"}).status_code == 409
         assert c.put("/api/device-group", json={"device_ids": [d["device_id"]], "group_id": g["id"]}).json()["count"] == 1
-        assert c.get("/api/groups").json() == [{"id": g["id"], "name": "7-A", "count": 1}]
+        got = {x["name"]: x["count"] for x in c.get("/api/groups").json()}
+        assert got == {"Default": 0, "7-A": 1} and len(g["code"]) == 8
         assert c.patch(f"/api/groups/{g['id']}", json={"name": "7-B"}).status_code == 200
         assert c.put("/api/device-group", json={"device_ids": [], "group_id": None}).status_code == 422
         assert c.delete(f"/api/groups/{g['id']}").status_code == 200

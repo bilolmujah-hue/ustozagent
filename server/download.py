@@ -131,8 +131,11 @@ def safe_error(text: str) -> str | None:
 
 # ---------------------------------------------------------------- havola, QR, taklif matni
 
-def download_url(settings: Settings) -> str:
-    return settings.public_url.rstrip("/") + "/download"
+def download_url(settings: Settings, code: str | None = None) -> str:
+    """code berilsa — sinfga xos havola: fayl `SinfNazorat-<KOD>.exe` nomi bilan yuklanadi, agent o'z fayl
+    nomidan kodni o'qiydi va noutbukni shu sinfga avtomatik ulaydi."""
+    base = settings.public_url.rstrip("/")
+    return f"{base}/d/{code}" if code else base + "/download"
 
 
 def qr_png(url: str, scale: int = 8) -> bytes:
@@ -142,16 +145,23 @@ def qr_png(url: str, scale: int = 8) -> bytes:
     return buf.getvalue()
 
 
-def invite_text(settings: Settings) -> str:
-    """Ustoz guruhga forward qiladigan matn (Telegram caption ≤1024 belgi)."""
-    url = download_url(settings)
+def invite_text(settings: Settings, code: str | None = None, class_name: str | None = None) -> str:
+    """Ustoz sinf guruhiga forward qiladigan matn (Telegram caption ≤1024 belgi)."""
+    url = download_url(settings, code)
+    head = (f"💻 Sinf nazorat dasturini o'rnatish — {class_name}\n\n" if class_name
+            else "💻 Sinf nazorat dasturini o'rnatish (IT darsi uchun)\n\n")
+    if code:
+        step3 = ("3️⃣ Ism-familiyangizni yozing va «Ro'yxatdan o'tish» ni bosing — noutbuk darhol sinfga "
+                 f"qo'shiladi. Kod so'ralsa: {code}\n\n")
+    else:
+        step3 = ("3️⃣ Ism-familiyangizni yozing va «Ro'yxatdan o'tish» ni bosing. "
+                 "Ustoz tasdiqlagach dastur tayyor — boshqa hech narsa qilish shart emas.\n\n")
     return (
-        "💻 Sinf nazorat dasturini o'rnatish (IT darsi uchun)\n\n"
-        f"1️⃣ Notebookda shu havolani oching va faylni yuklab oling:\n{url}\n\n"
-        "2️⃣ SinfNazorat.exe ni ishga tushiring. «Windows protected your PC» chiqsa: "
+        head
+        + f"1️⃣ Notebookda shu havolani oching va faylni yuklab oling:\n{url}\n\n"
+        "2️⃣ Yuklangan SinfNazorat faylini ishga tushiring. «Windows protected your PC» chiqsa: "
         "«More info» → «Run anyway» ni bosing.\n\n"
-        "3️⃣ Ism-familiyangizni yozing va «Ro'yxatdan o'tish» ni bosing. "
-        "Ustoz tasdiqlagach dastur tayyor — boshqa hech narsa qilish shart emas.\n\n"
-        "ℹ️ Dastur faqat dars vaqtida ishlaydi va o'sha paytda ekran burchagida "
+        + step3
+        + "ℹ️ Dastur faqat dars vaqtida ishlaydi va o'sha paytda ekran burchagida "
         "🔴 «Dars nazorati yoqilgan» belgisi turadi."
     )

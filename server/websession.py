@@ -6,7 +6,7 @@ tasdiq sahifasi — havola oldindan ko'rib chiquvchi botlar uni yeb qo'ymasin) �
 
 * Kirish tokeni: xotirada, 5 daqiqa, bir marta. Sessiyalar: SQLite da faqat sha256 xesh (server qayta ishga
   tushsa ham ustoz chiqib ketmaydi).
-* Har foydalanishda ustoz hali ham TEACHER_IDS ichida ekani tekshiriladi.
+* Har foydalanishda ustoz hali ham ruxsatli ekani tekshiriladi (admin yoki bloklanmagan ustoz).
 * Cookie bilan kirilganda Origin sarlavhasi bizning domen bo'lishi shart (CSRF / cross-site WebSocket).
 """
 from __future__ import annotations
@@ -38,9 +38,11 @@ class _Login:
 
 
 class WebAuth:
-    def __init__(self, db, settings: Settings, clock=time.time):
+    def __init__(self, db, settings: Settings, clock=time.time, allowed=None):
         self.db, self.settings, self.clock = db, settings, clock
         self._logins: dict[str, _Login] = {}
+        # allowed(uid) -> bool: bosh admin yoki faol ustoz (Hub o'rnatadi); standart — faqat TEACHER_IDS
+        self.allowed = allowed or (lambda uid: uid in self.settings.teacher_ids)
 
     async def open(self) -> None:
         await self.db.conn.execute(
@@ -71,7 +73,7 @@ class WebAuth:
         login = self._logins.pop(_hash(token), None)
         if login is None or self.clock() > login.expires:
             return None
-        if login.teacher_id not in self.settings.teacher_ids:
+        if not self.allowed(login.teacher_id):
             return None
         return Teacher(login.teacher_id, login.name, via="browser")
 
@@ -96,7 +98,7 @@ class WebAuth:
         async with self.db.conn.execute(
                 "SELECT teacher_id, name, expires_at FROM web_sessions WHERE sid_hash=?", (h,)) as cur:
             row = await cur.fetchone()
-        if not row or self.clock() > row["expires_at"] or row["teacher_id"] not in self.settings.teacher_ids:
+        if not row or self.clock() > row["expires_at"] or not self.allowed(row["teacher_id"]):
             return None
         return Teacher(row["teacher_id"], row["name"], via="browser", sid_hash=h)
 

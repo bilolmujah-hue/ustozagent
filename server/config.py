@@ -36,6 +36,7 @@ class Settings:
     log_level: str = "INFO"
     dev_teacher_bypass: bool = False
     is_production: bool = False
+    bypass_requested_in_prod: bool = False         # DEV_TEACHER_BYPASS=1 productionda berilgan (majburan o'chirildi)
     github_token: str = ""                          # /download uchun (Releases dan .exe olish)
     github_repo: str = "bilolmujah-hue/ustozagent"
 
@@ -71,6 +72,8 @@ class Settings:
             out.append("ENROLL_CODE juda qisqa (kamida 8 belgi) — yoki bo'sh qoldiring (ustoz tasdig'i rejimi)")
         if not self.github_token:
             out.append("GITHUB_TOKEN yo'q — /download (o'quvchilar uchun .exe havolasi) ishlamaydi")
+        if self.bypass_requested_in_prod:
+            out.append("DEV_TEACHER_BYPASS=1 productionda berilgan — MAJBURAN O'CHIRILDI. Railway Variables dan o'chiring")
         volume = env.get("RAILWAY_VOLUME_MOUNT_PATH", "").rstrip("/")
         if "RAILWAY_ENVIRONMENT" in env or "RAILWAY_ENVIRONMENT_NAME" in env:
             if not volume:
@@ -85,6 +88,7 @@ class Settings:
         public_url = env.get("PUBLIC_URL", "").strip().rstrip("/")
         host = (urlparse(public_url).hostname or "") if public_url else ""
         production = any(k.startswith("RAILWAY_ENVIRONMENT") for k in env) or host not in LOCAL_HOSTS
+        bypass = env.get("DEV_TEACHER_BYPASS", "0").strip().lower() in ("1", "true", "yes")
         try:
             max_min = int(env.get("LESSON_MAX_MINUTES", "90"))
         except ValueError:
@@ -98,8 +102,10 @@ class Settings:
             lesson_max_minutes=max(1, max_min),
             tz_name=env.get("TZ", "Asia/Tashkent").strip() or "Asia/Tashkent",
             log_level=env.get("LOG_LEVEL", "INFO").upper(),
-            dev_teacher_bypass=env.get("DEV_TEACHER_BYPASS", "0").strip().lower() in ("1", "true", "yes"),
+            # Productionda bypass umuman yoqilmaydi (bypass_allowed ham, localhost tekshiruvi ham bor — 3 qavat himoya)
+            dev_teacher_bypass=bypass and not production,
             is_production=production,
+            bypass_requested_in_prod=bypass and production,
             github_token=env.get("GITHUB_TOKEN", "").strip(),
             github_repo=env.get("GITHUB_REPO", "").strip() or "bilolmujah-hue/ustozagent",
         )

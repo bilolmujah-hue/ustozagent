@@ -117,6 +117,7 @@
         state.serverOffset = msg.server_time - Date.now() / 1000;
         state.me = msg.me || null;
         $("btn-logout").hidden = !(state.me && state.me.via === "browser");
+        $("btn-admin").hidden = !isAdmin();
         $("btn-desktop").hidden = !isTelegram;
         if (viewing !== null && !(deviceById(viewing) || {}).in_lesson && msg.lesson.active) closeViewer(false);
     else if (viewing !== null && !deviceById(viewing)) closeViewer(false);
@@ -209,6 +210,7 @@
     if (!active && isSelecting()) { selected.clear(); selectMode = false; }
     renderPending(); renderIdle(); renderSelection(); renderViewer(); renderTimer(); renderShare(); renderFeed();
     if (openSheetId === "settings") { renderPolicy(); renderStudents(); renderGroups(); }
+    if (openSheetId === "admin") scheduleAdminReload();
     if (openSheetId === "lesson-sheet") renderLessonSheet(false);
   }
 
@@ -611,12 +613,11 @@
       items.push({ icon: "user-plus", text: "Darsga qo'shish", run: () => send({ type: "lesson_add", device_ids: [id] }) });
     }
     items.push({ icon: "check-all", text: selected.has(id) ? "Tanlovdan olish" : "Tanlash", run: () => toggleSelect(id) });
-    items.push("-", { label: "Guruh" });
+    items.push("-", { label: "Sinf" });
     for (const g of state.groups) {
       items.push({ icon: "users", text: g.name, checked: d.group_id === g.id, run: () => setGroup([id], g.id) });
     }
-    if (d.group_id != null) items.push({ icon: "x", text: "Guruhdan chiqarish", run: () => setGroup([id], null) });
-    items.push({ icon: "plus", text: "Yangi guruh…", run: () => newGroup([id]) });
+    items.push({ icon: "plus", text: "Yangi sinf…", run: () => newGroup([id]) });
     showMenu(anchor, items);
   }
   async function setGroup(ids, gid) {
@@ -624,20 +625,19 @@
     catch (e) { toast(e.message, "error"); }
   }
   async function newGroup(ids) {
-    const name = (window.prompt("Yangi guruh nomi (masalan, 7-A):") || "").trim();
+    const name = (window.prompt("Yangi sinf nomi (masalan, 7A):") || "").trim();
     if (!name) return;
     try {
       const g = await api("POST", "/api/groups", { name });
       if (ids && ids.length) await setGroup(ids, g.id);
-      toast(`«${g.name}» guruhi yaratildi`, "ok");
+      toast(`«${g.name}» sinfi yaratildi`, "ok");
     } catch (e) { toast(e.message, "error"); }
   }
   $("sel-group").addEventListener("click", (e) => {
     const ids = [...selected]; if (!ids.length) return;
-    const items = [{ label: `${ids.length} ta o'quvchini guruhga` }];
+    const items = [{ label: `${ids.length} ta o'quvchini sinfga` }];
     for (const g of state.groups) items.push({ icon: "users", text: g.name, run: () => setGroup(ids, g.id) });
-    items.push({ icon: "x", text: "Guruhdan chiqarish", run: () => setGroup(ids, null) });
-    items.push({ icon: "plus", text: "Yangi guruh…", run: () => newGroup(ids) });
+    items.push({ icon: "plus", text: "Yangi sinf…", run: () => newGroup(ids) });
     showMenu(e.currentTarget, items);
   });
 
@@ -742,12 +742,13 @@
     if (id === "settings") { draftPolicy = null; renderPolicy(); renderStudents(true); renderGroups(true); }
     if (id === "lesson-sheet") renderLessonSheet(true);
     if (id === "invite") loadInvite();
+    if (id === "admin") loadAdmin();
     const focusable = node.querySelector(".panel-head .icon-btn");
     if (focusable) focusable.focus({ preventScroll: true });
     if (isTelegram && tg.BackButton) tg.BackButton.show();
   }
   function closeSheets(silent) {
-    for (const id of ["invite", "settings", "share-sheet", "lesson-sheet"]) $(id).hidden = true;
+    for (const id of ["invite", "settings", "share-sheet", "lesson-sheet", "admin"]) $(id).hidden = true;
     $("feed").classList.remove("as-sheet");
     $("backdrop").hidden = true;
     openSheetId = null;
@@ -756,12 +757,14 @@
   $("backdrop").addEventListener("click", () => closeSheets());
   $("btn-feed").addEventListener("click", () => openSheet("feed"));
   $("btn-settings").addEventListener("click", () => openSheet("settings"));
+  $("btn-admin").addEventListener("click", () => openSheet("admin"));
   $("btn-invite").addEventListener("click", () => openSheet("invite"));
   $("btn-invite-empty").addEventListener("click", () => openSheet("invite"));
   document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => closeSheets()));
   document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((x) => x.setAttribute("aria-selected", String(x === t)));
-    document.querySelectorAll("[role=tabpanel]").forEach((b) => { b.hidden = b.id !== t.dataset.tab; });
+    const root = t.closest(".sheet") || document;  // har varaqning o'z tablari
+    root.querySelectorAll(".tab").forEach((x) => x.setAttribute("aria-selected", String(x === t)));
+    root.querySelectorAll("[role=tabpanel]").forEach((b) => { b.hidden = b.id !== t.dataset.tab; });
   }));
 
   // ------------------------------------------------------------ REST
@@ -833,38 +836,62 @@
         if (!(await confirmBox(`"${d.name}" qurilmasini o'chirasizmi? Agent qayta ro'yxatdan o'tishi kerak bo'ladi.`))) return;
         try { await api("DELETE", "/api/devices/" + d.id); toast("Qurilma o'chirildi", "ok"); } catch (e) { toast(e.message, "error"); }
       });
-      const sel = el("select", "select"); sel.setAttribute("aria-label", `${d.name} — guruh`);
-      sel.append(new Option("Guruhsiz", ""));
+      const sel = el("select", "select"); sel.setAttribute("aria-label", `${d.name} — sinf`);
       for (const g of state.groups) sel.append(new Option(g.name, String(g.id), false, d.group_id === g.id));
-      sel.addEventListener("change", () => setGroup([d.id], sel.value ? Number(sel.value) : null));
+      sel.addEventListener("change", () => setGroup([d.id], Number(sel.value)));
       li.append(el("i", "dot " + (d.online ? "dot-online" : "dot-offline")), input, sel, save, del);
       ul.appendChild(li);
     }
   }
 
-  // ------------------------------------------------------------ sozlamalar: guruhlar
+  // ------------------------------------------------------------ sozlamalar: sinflar
+  function classUrl(g) { return location.origin + "/d/" + g.code; }
+  async function copyText(text, okMsg) {
+    try { await navigator.clipboard.writeText(text); }
+    catch (_) { const t = el("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
+    toast(okMsg, "ok");
+  }
   function renderGroups(force = false) {
     const ul = $("group-list");
     if (!force && ul.contains(document.activeElement)) return;
     ul.replaceChildren();
-    if (!state.groups.length) ul.appendChild(el("li", "muted small", "Hali guruh yo'q. Masalan: 7-A, 7-B. O'quvchini guruhga karta menyusidan (⋯) yoki «O'quvchilar» bo'limidan qo'shasiz."));
+    if (!state.groups.length) ul.appendChild(el("li", "muted small", "Hali sinf yo'q. Masalan: 7A, 9B. Yarating — har biriga ulanish havolasi beriladi."));
     for (const g of state.groups) {
       const li = el("li");
-      const input = el("input", "input"); input.value = g.name; input.maxLength = 32; input.setAttribute("aria-label", "Guruh nomi");
-      const cnt = el("span", "badge", `${g.count} o'quvchi`);
+      const input = el("input", "input"); input.value = g.name; input.maxLength = 32; input.setAttribute("aria-label", "Sinf nomi");
+      const cnt = el("span", "badge", `${g.count} noutbuk`);
       const save = el("button", "icon-btn"); save.append(icon("check")); save.title = "Saqlash"; save.setAttribute("aria-label", `${g.name} — nomini saqlash`);
       save.addEventListener("click", async () => {
         const name = input.value.trim(); if (!name || name === g.name) return;
-        try { await api("PATCH", "/api/groups/" + g.id, { name }); toast("Guruh nomi o'zgartirildi", "ok"); } catch (e) { toast(e.message, "error"); }
+        try { await api("PATCH", "/api/groups/" + g.id, { name }); toast("Sinf nomi o'zgartirildi", "ok"); } catch (e) { toast(e.message, "error"); }
       });
       input.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });
-      const del = el("button", "icon-btn"); del.append(icon("trash")); del.title = "O'chirish"; del.setAttribute("aria-label", `${g.name} — guruhni o'chirish`);
-      del.addEventListener("click", async () => {
-        if (!(await confirmBox(`«${g.name}» guruhini o'chirasizmi? O'quvchilar o'chirilmaydi, faqat guruhsiz qoladi.`))) return;
-        try { await api("DELETE", "/api/groups/" + g.id); } catch (e) { toast(e.message, "error"); }
-      });
-      li.append(el("span", "group-ic", null), input, cnt, save, del);
+      li.append(el("span", "group-ic", null), input, cnt, save);
       li.firstChild.append(icon("users"));
+      if (!g.is_default) {
+        const del = el("button", "icon-btn"); del.append(icon("trash")); del.title = "O'chirish"; del.setAttribute("aria-label", `${g.name} — sinfni o'chirish`);
+        del.addEventListener("click", async () => {
+          if (!(await confirmBox(`«${g.name}» sinfini o'chirasizmi? Noutbuklar o'chirilmaydi — «Default» sinfga (bosh admin) o'tadi.`))) return;
+          try { await api("DELETE", "/api/groups/" + g.id); } catch (e) { toast(e.message, "error"); }
+        });
+        li.append(del);
+      }
+      // ulanish kodi va havolasi
+      const code = el("div", "class-code");
+      code.append(el("span", null, "Kod:"), el("b", null, g.code));
+      const cp = el("button", "btn btn-sm"); cp.type = "button"; cp.append(icon("copy"), el("span", null, "Havola"));
+      cp.title = classUrl(g);
+      cp.addEventListener("click", () => copyText(classUrl(g), `«${g.name}» havolasi nusxalandi`));
+      const inv = el("button", "btn btn-sm"); inv.type = "button"; inv.append(icon("user-plus"), el("span", null, "QR"));
+      inv.addEventListener("click", () => { inviteClass = g.id; openSheet("invite"); });
+      const rg = el("button", "btn btn-sm"); rg.type = "button"; rg.append(el("span", null, "Yangi kod"));
+      rg.title = "Eski kod va havola ishlamay qoladi (ulangan noutbuklar qoladi)";
+      rg.addEventListener("click", async () => {
+        if (!(await confirmBox(`«${g.name}» uchun yangi kod yaratilsinmi? Eski havola endi ishlamaydi; ulangan noutbuklar sinfda qoladi.`))) return;
+        try { const r = await api("POST", `/api/groups/${g.id}/code`); toast(`Yangi kod: ${r.code}`, "ok"); } catch (e) { toast(e.message, "error"); }
+      });
+      code.append(cp, inv, rg);
+      li.append(code);
       ul.appendChild(li);
     }
   }
@@ -872,8 +899,105 @@
     e.preventDefault();
     const input = $("group-add").querySelector("input"), name = input.value.trim();
     if (!name) return;
-    try { await api("POST", "/api/groups", { name }); input.value = ""; toast(`«${name}» guruhi yaratildi`, "ok"); }
+    try { await api("POST", "/api/groups", { name }); input.value = ""; toast(`«${name}» sinfi yaratildi`, "ok"); }
     catch (err) { toast(err.message, "error"); }
+  });
+
+  // ------------------------------------------------------------ bosh admin
+  function isAdmin() { return !!(state.me && state.me.role === "admin"); }
+  let adminData = null, adminTimer = null;
+  function scheduleAdminReload() {  // state tez-tez keladi — 1.5 s da bir marta yangilaymiz
+    if (adminTimer) return;
+    adminTimer = setTimeout(() => { adminTimer = null; if (openSheetId === "admin") loadAdmin(true); }, 1500);
+  }
+  async function loadAdmin(quiet) {
+    if (!isAdmin()) return;
+    try { adminData = await api("GET", "/api/admin/overview"); renderAdmin(); }
+    catch (e) { if (!quiet) toast(e.message, "error"); }
+  }
+  async function adminCall(method, path, body, okMsg) {
+    try { await api(method, path, body); if (okMsg) toast(okMsg, "ok"); }
+    catch (e) { toast(e.message, "error"); }
+    loadAdmin(true);
+  }
+  function renderAdmin() {
+    const a = adminData; if (!a) return;
+    const st = $("admin-stats"); st.replaceChildren();
+    for (const [v, label] of [[a.stats.teachers, "ustoz"], [a.stats.classes, "sinf"], [a.stats.devices, "noutbuk"],
+      [a.stats.online, "online"], [a.stats.lessons, "faol dars"], [a.stats.pending, "kutmoqda"], [a.stats.alerts_24h, "ogohlantirish (24 soat)"]]) {
+      const t = el("div", "stat-tile"); t.append(el("b", null, String(v)), el("span", null, label)); st.append(t);
+    }
+    // ustozlar
+    const tl = $("admin-teachers"); tl.replaceChildren();
+    for (const ad of a.admins) {
+      const li = el("li"), txt = el("div", "grow-text");
+      txt.append(el("b", null, ad.name), el("small", "mono", `ID ${ad.id} · TEACHER_IDS`));
+      li.append(el("span", "group-ic", null), txt, el("span", "badge badge-accent", "bosh admin"));
+      li.firstChild.append(icon("shield")); tl.append(li);
+    }
+    for (const t of a.teachers) {
+      const li = el("li"), txt = el("div", "grow-text");
+      const blocked = t.status === "blocked";
+      txt.append(el("b", null, t.name), el("small", null, `ID ${t.id} · ${t.classes} sinf · ${t.devices} noutbuk (${t.online} online)` + (t.lesson ? " · darsda" : "")));
+      const badge = el("span", "badge " + (blocked ? "badge-locked" : (t.connected ? "badge-online" : "badge-muted")), blocked ? "bloklangan" : (t.connected ? "panelda" : "faol"));
+      const blk = el("button", "btn btn-sm"); blk.type = "button";
+      blk.append(icon(blocked ? "unlock" : "lock"), el("span", null, blocked ? "Blokdan chiqarish" : "Bloklash"));
+      blk.addEventListener("click", async () => {
+        if (!blocked && !(await confirmBox(`${t.name} bloklansinmi? Paneli darhol yopiladi, darsi tugaydi (o'quvchilar ochiladi).`))) return;
+        adminCall("PATCH", "/api/admin/teachers/" + t.id, { status: blocked ? "active" : "blocked" }, blocked ? "Blokdan chiqarildi" : "Bloklandi");
+      });
+      const del = el("button", "icon-btn"); del.append(icon("trash")); del.title = "O'chirish"; del.setAttribute("aria-label", `${t.name} — ustozni o'chirish`);
+      del.addEventListener("click", async () => {
+        if (!(await confirmBox(`${t.name} o'chirilsinmi? Uning sinflari va noutbuklari sizga (bosh admin) o'tadi — hech narsa yo'qolmaydi.`))) return;
+        adminCall("DELETE", "/api/admin/teachers/" + t.id, undefined, "Ustoz o'chirildi");
+      });
+      li.append(el("span", "group-ic", null), txt, badge, blk, del);
+      li.firstChild.append(icon("users")); tl.append(li);
+    }
+    if (!a.teachers.length) tl.append(el("li", "muted small", "Hali ustoz qo'shilmagan."));
+    // sinflar
+    const cl = $("admin-classes"); cl.replaceChildren();
+    for (const c of a.classes) {
+      const li = el("li"), txt = el("div", "grow-text");
+      txt.append(el("b", null, c.name), el("small", null, `${c.count} noutbuk (${c.online} online) · kod ${c.code}`));
+      const sel = el("select", "select"); sel.setAttribute("aria-label", `${c.name} — ustoz`);
+      sel.append(new Option("Bosh admin", "", false, c.teacher_id == null));
+      for (const t of a.teachers) sel.append(new Option(t.name, String(t.id), false, c.teacher_id === t.id));
+      sel.disabled = c.is_default;
+      sel.addEventListener("change", () => adminCall("PATCH", "/api/admin/classes/" + c.id, { teacher_id: sel.value ? Number(sel.value) : null }, "Sinf biriktirildi"));
+      const cp = el("button", "icon-btn"); cp.append(icon("copy")); cp.title = "Havolani nusxalash"; cp.setAttribute("aria-label", `${c.name} — havola`);
+      cp.addEventListener("click", () => copyText(classUrl(c), `«${c.name}» havolasi nusxalandi`));
+      li.append(el("span", "group-ic", null), txt, sel, cp);
+      li.firstChild.append(icon("users")); cl.append(li);
+    }
+    // noutbuklar
+    const dl = $("admin-devices"); dl.replaceChildren();
+    if (!a.devices.length) dl.append(el("li", "muted small", "Noutbuk yo'q."));
+    for (const d of a.devices) {
+      const li = el("li"), txt = el("div", "grow-text");
+      const cls = a.classes.find((c) => c.id === d.group_id);
+      txt.append(el("b", null, d.name), el("small", null, (cls ? `${cls.name} · ${cls.teacher_name}` : "—") + (d.in_lesson ? " · darsda" : "")));
+      const sel = el("select", "select"); sel.setAttribute("aria-label", `${d.name} — sinf`);
+      for (const c of a.classes) sel.append(new Option(c.teacher_id == null ? c.name : `${c.name} (${c.teacher_name})`, String(c.id), false, d.group_id === c.id));
+      sel.addEventListener("change", () => adminCall("PUT", "/api/device-group", { device_ids: [d.id], group_id: Number(sel.value) }, "Ko'chirildi"));
+      const del = el("button", "icon-btn"); del.append(icon("trash")); del.title = "O'chirish"; del.setAttribute("aria-label", `${d.name} — o'chirish`);
+      del.addEventListener("click", async () => {
+        if (!(await confirmBox(`"${d.name}" o'chirilsinmi? Agent qayta ro'yxatdan o'tishi kerak bo'ladi.`))) return;
+        adminCall("DELETE", "/api/devices/" + d.id, undefined, "Noutbuk o'chirildi");
+      });
+      li.append(el("i", "dot " + (d.online ? "dot-online" : "dot-offline")), txt, sel, del);
+      dl.append(li);
+    }
+  }
+  $("teacher-add").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = $("teacher-add"), id = Number(f.elements.id.value.trim()), name = f.elements.name.value.trim();
+    if (!id || !name) return;
+    try {
+      await api("POST", "/api/admin/teachers", { id, name });
+      f.reset(); toast(`${name} ustoz sifatida qo'shildi`, "ok");
+    } catch (err) { toast(err.message, "error"); }
+    loadAdmin(true);
   });
 
   // ------------------------------------------------------------ darsni boshlash oynasi
@@ -898,7 +1022,7 @@
     $("lesson-pick-wrap").hidden = lessonPick.mode !== "pick";
     // guruhlar
     const gl = $("lesson-groups"); gl.replaceChildren();
-    if (!state.groups.length) gl.append(el("p", "muted small", "Guruh yo'q. Sozlamalar → Guruhlar bo'limida yarating (masalan, 7-A)."));
+    if (!state.groups.length) gl.append(el("p", "muted small", "Sinf yo'q. Sozlamalar → Sinflar bo'limida yarating (masalan, 7A)."));
     for (const g of state.groups) {
       const lab = el("label", "choice");
       const r = el("input"); r.type = "radio"; r.name = "lesson-group"; r.value = g.id; r.checked = lessonPick.group === g.id;
@@ -953,11 +1077,18 @@
   });
 
   // ------------------------------------------------------------ o'quvchi qo'shish (havola + QR)
-  let invite = null;
+  let invite = null, inviteClass = null;
   async function loadInvite() {
     $("invite-status").textContent = "Yuklanmoqda…";
     try {
-      invite = await api("GET", "/api/invite");
+      invite = await api("GET", "/api/invite" + (inviteClass != null ? "?group_id=" + inviteClass : ""));
+      inviteClass = invite.group_id;
+      const sel = $("invite-class"); sel.replaceChildren();
+      if (invite.group_id == null) sel.append(new Option("Umumiy havola (bosh admin tasdig'i bilan)", "", true, true));
+      for (const c of invite.classes) sel.append(new Option(c.name, String(c.id), false, c.id === invite.group_id));
+      sel.hidden = !invite.classes.length;
+      $("invite-code").textContent = invite.code ? `Sinf kodi: ${invite.code} — o'quvchi kod so'ralsa shuni yozadi.`
+        : (invite.classes.length ? "" : "Avval Sozlamalar → Sinflar bo'limida sinf yarating.");
       $("invite-qr").src = invite.qr;
       const a = $("invite-url"); a.href = invite.url; a.textContent = invite.url;
       $("invite-text").value = invite.text;
@@ -966,11 +1097,14 @@
           : "Dastur fayli hali tayyor emas" + (invite.error ? ` (${invite.error})` : ""));
     } catch (e) { $("invite-status").textContent = e.message; }
   }
+  $("invite-class").addEventListener("change", (e) => {
+    inviteClass = e.target.value ? Number(e.target.value) : null; loadInvite();
+  });
   $("invite-copy").addEventListener("click", async () => {
     const text = $("invite-text").value; if (!text) return;
     try { await navigator.clipboard.writeText(text); }
     catch (_) { $("invite-text").select(); document.execCommand("copy"); }
-    toast("Nusxalandi — guruhga yuboring", "ok");
+    toast("Nusxalandi — sinf guruhiga yuboring", "ok");
   });
   $("invite-share").addEventListener("click", () => {
     if (!invite) return;
