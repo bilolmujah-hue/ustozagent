@@ -12,7 +12,7 @@ from dataclasses import dataclass
 PROTOCOL_VERSION = 1
 FRAME_HEADER = struct.Struct("!BBIHH")
 FRAME_HEADER_SIZE = FRAME_HEADER.size  # 10
-MAX_FRAME_BYTES = 300 * 1024
+MAX_FRAME_BYTES = 900 * 1024   # agent kadri (1920px matnli ekran q80 4:4:4 ≈ 150–400 KB)
 
 KIND_THUMB = 1
 KIND_BIG = 2
@@ -26,9 +26,11 @@ MODE_THUMB = "thumb"
 MODE_BIG = "big"
 MODES = (MODE_IDLE, MODE_THUMB, MODE_BIG)
 
-# Rejim parametrlari: (kenglik px, JPEG sifat, interval s)
-THUMB_WIDTH, THUMB_QUALITY, THUMB_INTERVAL = 320, 45, 2.5
-BIG_WIDTH, BIG_QUALITY, BIG_INTERVAL = 1024, 60, 0.7
+# Rejim parametrlari: (kenglik px, JPEG sifat, interval s). 2-bosqich o'lchovlari (docs/SCREEN_QUALITY.md):
+# 1024px q60 → o'tkirlik 20%; 1920px q80 4:4:4 → 88%. Katta ko'rinish faqat ustoz ochgan BITTA noutbukdan keladi.
+THUMB_WIDTH, THUMB_QUALITY, THUMB_INTERVAL = 480, 60, 2.5
+BIG_WIDTH, BIG_QUALITY, BIG_INTERVAL = 1920, 80, 0.7
+THUMB_SUBSAMPLING, BIG_SUBSAMPLING = 2, 0   # JPEG xromatik: 2 = 4:2:0 (kichik), 0 = 4:4:4 (rangli matn tiniq)
 FORCE_REFRESH_S = 30.0
 
 HEARTBEAT_S = 10.0

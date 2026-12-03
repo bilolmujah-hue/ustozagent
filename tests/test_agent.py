@@ -33,16 +33,43 @@ def _img(x: int, noise: int = 0) -> Image.Image:
     return img
 
 
-def test_change_key_detects_change_ignores_noise():
+def test_change_key_detects_change():
     assert change_key(_img(100)) == change_key(_img(100))
-    assert change_key(_img(100)) == change_key(_img(100, noise=1))  # mayda shovqin
     assert change_key(_img(100)) != change_key(_img(600))
+
+
+def _code(lines: list[str]) -> Image.Image:
+    from PIL import ImageFont
+    try:
+        f = ImageFont.truetype("consola.ttf", 14)
+    except OSError:
+        f = ImageFont.load_default()
+    img = Image.new("RGB", (1920, 1080), (30, 30, 30))
+    d = ImageDraw.Draw(img)
+    for i, t in enumerate(lines):
+        d.text((300, 40 + i * 19), t, font=f, fill=(212, 212, 212))
+    return img
+
+
+def test_change_key_sees_single_character():
+    """Ustoz katta ko'rinishda kod yozilishini kuzatadi: bitta belgi o'zgarsa ham yangi kadr ketishi kerak.
+    (Eski 32×18 xesh bu holatlarning birortasini ham sezmasdi.)"""
+    base = ["def foo(x): return x * 2  # izoh"] * 40
+    k0 = change_key(_code(base))
+    changed = 0
+    for i in range(0, 40, 4):
+        lines = list(base)
+        lines[i] = lines[i].replace("x * 2", "x * 3")
+        changed += change_key(_code(lines)) != k0
+    assert changed == 10
 
 
 def test_encode_resizes_and_is_jpeg():
     data, w, h = encode(_img(100), 320, 45)
     assert (w, h) == (320, 180) and data[:2] == b"\xff\xd8"
     assert len(data) < 30_000
+    big, w, h = encode(_code(["print('salom')"] * 40), 1920, 80, 0)
+    assert (w, h) == (1920, 1080) and len(big) < 900 * 1024  # 1920 da kichraytirilmaydi
     data, w, h = encode(Image.new("RGB", (200, 100)), 320, 45)
     assert (w, h) == (200, 100)  # kichik rasm kattalashtirilmaydi
 

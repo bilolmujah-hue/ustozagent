@@ -20,6 +20,7 @@ from shared.protocol import (
     AGENT_WS_MAX_SIZE, BIG_INTERVAL, BIG_QUALITY, BIG_WIDTH, CLOSE_AUTH, CLOSE_RATE, CLOSE_REJECTED, CLOSE_REPLACED,
     FORCE_REFRESH_S, FRAME_HEADER_SIZE, HEARTBEAT_S, KIND_BIG, KIND_SHARE, KIND_THUMB, MAX_FRAME_BYTES, MODE_BIG,
     MODE_IDLE, MODE_THUMB, MODES, RECONNECT_S, THUMB_INTERVAL, THUMB_QUALITY, THUMB_WIDTH, pack_frame, unpack_header,
+    BIG_SUBSAMPLING, THUMB_SUBSAMPLING,
 )
 
 from .capture import change_key, encode
@@ -33,8 +34,8 @@ APPS_FOREGROUND_S = 2.0   # faol oyna tekshiruvi
 APPS_BACKGROUND_S = 10.0  # fondagi jarayonlar tekshiruvi
 
 KIND_PARAMS = {
-    KIND_THUMB: (THUMB_WIDTH, THUMB_QUALITY, THUMB_INTERVAL),
-    KIND_BIG: (BIG_WIDTH, BIG_QUALITY, BIG_INTERVAL),
+    KIND_THUMB: (THUMB_WIDTH, THUMB_QUALITY, THUMB_INTERVAL, THUMB_SUBSAMPLING),
+    KIND_BIG: (BIG_WIDTH, BIG_QUALITY, BIG_INTERVAL, BIG_SUBSAMPLING),
 }
 
 
@@ -65,6 +66,20 @@ class Platform(Protocol):
     #   set_share_shown_callback(cb) -> None   — birinchi kadr ekranda ko'ringanda cb() (istalgan oqimdan)
 
 
+_NOISE_WINDOWS = {"program manager", "settings", "sozlamalar", "microsoft text input application",
+                  "windows input experience", "nvidia geforce overlay", "start", "search"}
+
+
+def visible_windows(titles: list[str], limit: int = 12) -> list[str]:
+    """Ochiq oynalar ro'yxati (ustoz katta ko'rinishda ko'radi): tizim oynalari, takrorlar olib tashlanadi."""
+    out: list[str] = []
+    for t in titles:
+        t = " ".join(str(t).split())[:120]
+        if t and t.lower() not in _NOISE_WINDOWS and t not in out:
+            out.append(t)
+    return out[:limit]
+
+
 class AgentClient:
     def __init__(self, server: str, device_id: int, token: str, platform: Platform,
                  version: str = "0", platform_name: str = "windows", clock=time.monotonic):
@@ -87,6 +102,8 @@ class AgentClient:
         self.alerts_sent = 0
         self.apps_interval = (APPS_FOREGROUND_S, APPS_BACKGROUND_S)
         self._deduper = AlertDeduper(clock=clock)
+        self._activity_sent: tuple | None = None    # ustozga oxirgi yuborilgan faol oyna (faqat dars vaqtida)
+        self._windows_sent: list[str] | None = None
         self._ws = None
         self._wake: asyncio.Event | None = None
         self._stop: asyncio.Event | None = None
@@ -163,6 +180,7 @@ class AgentClient:
                 raise ConnectionError(f"kutilmagan javob: {first.get('type')}")
             self.connected = True
             self.disconnected_since = None
+            self._activity_sent = self._windows_sent = None  # qayta ulanganda ustoz paneli yangilansin
             self.platform.set_connected(True)
             log.info("ulandi: %s", first.get("name"))
             self._apply_welcome(first)
@@ -251,6 +269,7 @@ class AgentClient:
             self.mode = MODE_IDLE
         if changed:
             self._deduper.reset()  # yangi dars — alertlar qaytadan
+            self._activity_sent = self._windows_sent = None
             self.platform.set_lesson(active)
         self._poke()
 
@@ -379,11 +398,11 @@ class AgentClient:
         for kind in due:
             if key == last_key.get(kind) and kind not in force:
                 continue
-            width, quality, _ = KIND_PARAMS[kind]
-            jpeg, w, h = encode(img, width, quality)
-            while len(jpeg) > MAX_FRAME_BYTES - 64 and quality > 20:
+            width, quality, _, sub = KIND_PARAMS[kind]
+            jpeg, w, h = encode(img, width, quality, sub)
+            while len(jpeg) > MAX_FRAME_BYTES - 64 and quality > 20:  # juda murakkab ekran: sifat bosqichma-bosqich
                 quality -= 15
-                jpeg, w, h = encode(img, width, quality)
+                jpeg, w, h = encode(img, width, quality, sub)
             frames.append((kind, pack_frame(kind, 0, w, h, jpeg)))
         return key, frames
 
@@ -404,6 +423,7 @@ class AgentClient:
                 continue
             policy = self.policy
             alerts = []
+            activity: dict = {}
             try:
                 if fg is not None:
                     cur = await loop.run_in_executor(self._apps_executor, fg)
@@ -411,13 +431,24 @@ class AgentClient:
                         a = check_foreground(policy, *cur)
                         if a:
                             alerts.append(a)
+                        if cur != self._activity_sent:
+                            activity.update(app=cur[1][:60], title=cur[0][:160])
+                            self._activity_sent = cur
                 now = self.clock()
                 if bg is not None and now >= next_bg:
                     next_bg = now + bg_s
                     procs, titles = await loop.run_in_executor(self._apps_executor, bg)
                     alerts.extend(check_background(policy, procs, titles))
+                    windows = visible_windows(titles)
+                    if windows != self._windows_sent:
+                        activity["windows"] = windows
+                        self._windows_sent = windows
             except Exception:
                 log.exception("ilovalarni tekshirib bo'lmadi")
+            if activity and self.lesson_active and self.connected:
+                # faol oyna sarlavhasi va ochiq oynalar — faqat dars vaqtida, faqat o'zgarganda
+                with contextlib.suppress(Exception):
+                    await self._send_json({"type": "activity", **activity})
             for a in alerts:
                 if not self.lesson_active or not self.connected:
                     break

@@ -71,7 +71,7 @@ Biror texnologiyani almashtirish kerak bo'lsa, sababini yoz.
 ### 4.3 WebSocket protokoli
 - Boshqaruv xabarlari JSON: `{"type": "...", ...}`. Barcha turlarni `docs/ARCHITECTURE.md` da jadval qilib yoz.
 - Ekran kadrlari **binary** xabar sifatida yuboriladi (kichik header + JPEG baytlari), base64 ishlatilmaydi.
-- Server har bir agentga rejim yuboradi: `idle` (faqat heartbeat), `thumb` (har 2–3 s, ~320px kenglik, JPEG sifat 40–50), `big` (har 0.5–1 s, ~1024px kenglik).
+- Server har bir agentga rejim yuboradi: `idle` (faqat heartbeat), `thumb` (har 2–3 s, ~320px kenglik, JPEG sifat 40–50), `big` (har 0.5–1 s, ~1024px kenglik). *(v2.1: thumb 480px q60, big 1920px q80 4:4:4 — `docs/SCREEN_QUALITY.md`)*
   - Hech bir ustoz panelni ochmagan bo'lsa → hamma agent `idle`.
   - Panel ochiq bo'lsa → hamma `thumb`.
   - Ustoz bitta o'quvchini ochsa → o'sha agent `big`, qolganlari `thumb`.

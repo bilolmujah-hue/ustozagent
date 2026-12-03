@@ -383,3 +383,11 @@ ro'yxatdan o'tish oynasida kod ko'rinib turadi. Kod tarqalsa — «Yangi kod» (
 majburan o'chiriladi, logga `XAVFSIZLIK` xatosi va `problems()` ga ogohlantirish yoziladi; bundan tashqari faqat
 loopback IP dan ishlaydi.
 
+## 17. Tiniq ekran (v2.1, batafsil: `docs/SCREEN_QUALITY.md`)
+
+`thumb` — 480px LANCZOS JPEG q60 4:2:0, `big` — 1920px JPEG q80 4:4:4 (faqat ustoz ochgan bitta noutbuk).
+O'zgarishni aniqlash — 240×135 kulrang xesh (bitta harf o'zgarishi ham seziladi). `MAX_FRAME_BYTES = 900 KB`.
+Ustozga katta kadr `WsPeer.send_big` orqali — navbatda faqat eng oxirgisi. Yangi agent xabari
+`{"type":"activity","app","title","windows"}` (faqat dars vaqtida, o'zgarganda) → server xotirasida
+`Hub.activity` → o'sha xona ustozlariga `{"type":"activity","device_id",...}`, `state.devices[].activity`.
+

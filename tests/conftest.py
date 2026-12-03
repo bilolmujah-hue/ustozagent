@@ -62,6 +62,9 @@ class FakePeer:
         self.frames.append(data)
         return True
 
+    def send_big(self, data: bytes) -> None:
+        self.send_frame(data)
+
     def send_share(self, data: bytes) -> None:
         if not self.closed:
             self.shares.append(data)

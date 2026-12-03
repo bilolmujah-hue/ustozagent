@@ -19,6 +19,7 @@ class Peer(Protocol):
 
     def send_json(self, msg: dict) -> None: ...
     def send_frame(self, data: bytes) -> bool: ...
+    def send_big(self, data: bytes) -> None: ...
     def send_share(self, data: bytes) -> None: ...
     def close(self, code: int = 1000, reason: str = "") -> None: ...
 
@@ -33,6 +34,7 @@ class WsPeer:
         self.closed = False
         self.dropped_frames = 0
         self._share: bytes | None = None  # ustoz ekrani: faqat eng oxirgi kadr kutadi (sekin ulanishda eskisi tashlanadi)
+        self._big: bytes | None = None    # katta ko'rinish (1920px, 150–400 KB): ham faqat eng oxirgisi — kechikish o'smaydi
 
     def send_json(self, msg: dict) -> None:
         if not self.closed:
@@ -45,6 +47,15 @@ class WsPeer:
         self.pending_frames += 1
         self.queue.put_nowait(("bin", data))
         return True
+
+    def send_big(self, data: bytes) -> None:
+        if self.closed:
+            return
+        if self._big is not None:
+            self.dropped_frames += 1
+        else:
+            self.queue.put_nowait(("big",))
+        self._big = data
 
     def send_share(self, data: bytes) -> None:
         if self.closed:
@@ -69,6 +80,10 @@ class WsPeer:
                 elif item[0] == "bin":
                     self.pending_frames -= 1
                     await self.ws.send_bytes(item[1])
+                elif item[0] == "big":
+                    data, self._big = self._big, None
+                    if data is not None:
+                        await self.ws.send_bytes(data)
                 elif item[0] == "share":
                     data, self._share = self._share, None
                     if data is not None:

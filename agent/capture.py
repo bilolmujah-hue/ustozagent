@@ -7,25 +7,28 @@ import threading
 
 from PIL import Image
 
-CHANGE_SIZE = (32, 18)  # o'zgarishni aniqlash uchun juda kichik nusxa
+CHANGE_SIZE = (240, 135)  # o'zgarishni aniqlash nusxasi (~8×8 px katak — bitta harf o'zgarishi ham seziladi)
 
 
 def change_key(img: Image.Image) -> str:
-    """Kichraytirilgan, 16 darajaga kvantlangan kulrang tasvir xeshi.
-    Mayda shovqin (masalan, piksel siljishi) xeshni o'zgartirmaydi."""
-    small = img.convert("L").resize(CHANGE_SIZE, Image.BILINEAR)
-    data = bytes(b >> 4 for b in small.tobytes())
-    return hashlib.blake2b(data, digest_size=12).hexdigest()
+    """Kichraytirilgan kulrang tasvir xeshi. Ekran olish shovqinsiz (deterministik), shuning uchun kvantlanmaydi:
+    eski 32×18/16-daraja varianti bitta harf o'zgarishini 96% holatda sezmasdi → ustoz 30 s eski ekranni ko'rardi."""
+    small = img.convert("L").resize(CHANGE_SIZE, Image.BILINEAR, reducing_gap=2.0)
+    return hashlib.blake2b(small.tobytes(), digest_size=12).hexdigest()
 
 
-def encode(img: Image.Image, max_width: int, quality: int) -> tuple[bytes, int, int]:
+def encode(img: Image.Image, max_width: int, quality: int, subsampling: int | None = None) -> tuple[bytes, int, int]:
+    """Kichraytirish: kuchli (≥2×, kartochka) — LANCZOS (matn chiziqlari saqlanadi); kuchsiz (2560→1920) — BILINEAR
+    (ikki baravar tez, farq sezilmaydi). subsampling: 0 = 4:4:4, 2 = 4:2:0, None = Pillow standarti."""
     if img.width > max_width:
         h = max(1, round(img.height * max_width / img.width))
-        img = img.resize((max_width, h), Image.BILINEAR)
+        method = Image.LANCZOS if img.width >= 2 * max_width else Image.BILINEAR
+        img = img.resize((max_width, h), method, reducing_gap=2.0)
     if img.mode != "RGB":
         img = img.convert("RGB")
     buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=quality, optimize=False)
+    kw = {} if subsampling is None else {"subsampling": subsampling}
+    img.save(buf, "JPEG", quality=quality, optimize=False, **kw)
     return buf.getvalue(), img.width, img.height
 
 

@@ -253,7 +253,7 @@ button:focus:not(:focus-visible) { outline: none; }
   position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; cursor: zoom-in;
   background: var(--thumb-bg); overflow: hidden; border-radius: 0;
 }
-.card-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--t) var(--ease); }
+.card-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity var(--t) var(--ease); }
 .card-media img.has { opacity: 1; }
 .card.is-offline .card-media img { filter: grayscale(1) brightness(.6); }
 .card-ph { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
@@ -576,3 +576,6 @@ button.feed-row { cursor: pointer; }
 .admin-list .grow-text small { color: var(--text-3); font-size: 12px; }
 .admin-list .select { max-width: 170px; }
 .badge-muted { background: var(--surface-2); color: var(--text-3); }
+.viewer-title { display: flex; flex-direction: column; min-width: 0; }
+.viewer-app { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60vw; }
+.viewer-windows { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }

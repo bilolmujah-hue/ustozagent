@@ -198,6 +198,7 @@ class Hub:
         self.seen_in_lesson: set[int] = set()
         self.offline_notified: set[int] = set()
         self.last_alert: dict[int, dict] = {}    # device_id → {ts, label} (panel kartasida "taqiqlangan ilova")
+        self.activity: dict[int, dict] = {}      # device_id → {app, title, windows} — faqat dars davomida, xotirada
         self.room(ADMIN_ROOM)
 
     async def load(self) -> None:
@@ -435,7 +436,7 @@ class Hub:
         items = [
             {"id": did, "name": info.name, "platform": info.platform, "group_id": info.group_id,
              "online": did in self.agents, "locked": did in r.locked, "alert": self.last_alert.get(did),
-             "in_lesson": r.lesson_active and did in r.members}
+             "in_lesson": r.lesson_active and did in r.members, "activity": self.activity.get(did)}
             for did, info in self.devices.items() if self.class_room_key(info.group_id) == key
         ]
         return sorted(items, key=lambda d: (d["name"].lower(), d["id"]))
@@ -611,6 +612,7 @@ class Hub:
         if r.share:
             r.share.showing.discard(device_id)
         self.thumbs.pop(device_id, None)
+        self.activity.pop(device_id, None)
         s = self.agents.pop(device_id, None)
         if s:
             s.peer.close(CLOSE_AUTH, "revoked")
@@ -977,6 +979,20 @@ class Hub:
         elif kind == "alert":
             if self.in_lesson(s.device_id):  # dars tashqarisida / darsda bo'lmagandan alert qabul qilinmaydi
                 await self.handle_agent_alert(s, msg)
+        elif kind == "activity":
+            if self.in_lesson(s.device_id):
+                self.agent_activity(s.device_id, msg)
+
+    def agent_activity(self, device_id: int, msg: dict) -> None:
+        """Faol oyna / ochiq oynalar → faqat shu xona ustozlariga (to'liq state emas — yengil xabar)."""
+        cur = self.activity.setdefault(device_id, {})
+        if isinstance(msg.get("app"), str):
+            cur["app"] = msg["app"][:60]
+        if isinstance(msg.get("title"), str):
+            cur["title"] = msg["title"][:160]
+        if isinstance(msg.get("windows"), list):
+            cur["windows"] = [str(w)[:120] for w in msg["windows"][:12] if isinstance(w, str)]
+        self.broadcast_teachers({"type": "activity", "device_id": device_id, **cur}, self.device_room_key(device_id))
 
     def agent_frame(self, s: AgentSession, data: bytes) -> str:
         """Kadrni faqat o'sha xonaning ustozlariga uzatadi. Natija: ok / too_big / no_lesson / bad / rate."""
@@ -1005,7 +1021,7 @@ class Hub:
         else:
             for t in r.teachers:
                 if t.viewing == s.device_id:
-                    t.peer.send_frame(out)
+                    t.peer.send_big(out)  # navbatda faqat eng oxirgi katta kadr (sekin internetda kechikish yig'ilmaydi)
         return "ok"
 
     async def handle_agent_alert(self, s: AgentSession, msg: dict) -> None:
@@ -1174,6 +1190,7 @@ class Hub:
         for did in mine:
             self.thumbs.pop(did, None)
             self.last_alert.pop(did, None)
+            self.activity.pop(did, None)
             self.offline_since.pop(did, None)
             self.offline_notified.discard(did)
             self.seen_in_lesson.discard(did)
@@ -1216,6 +1233,7 @@ class Hub:
         r.members.discard(did)
         r.locked.discard(did)
         self.thumbs.pop(did, None)
+        self.activity.pop(did, None)
         self.last_alert.pop(did, None)
         self.offline_since.pop(did, None)
         self.seen_in_lesson.discard(did)
@@ -1270,8 +1288,9 @@ class Hub:
         r.lesson_all = False
         unlocked = len(r.locked)
         r.locked.clear()
-        for did in members:  # xotiradagi kadrlar o'chiriladi
+        for did in members:  # xotiradagi kadrlar va faol oyna ma'lumoti o'chiriladi
             self.thumbs.pop(did, None)
+            self.activity.pop(did, None)
             self.last_alert.pop(did, None)
             self.offline_since.pop(did, None)
             self.offline_notified.discard(did)

@@ -191,7 +191,7 @@
     <div class="viewer">
       <div class="viewer-head">
         <i id="viewer-dot" class="dot" aria-hidden="true"></i>
-        <h2 id="viewer-name"></h2>
+        <div class="viewer-title"><h2 id="viewer-name"></h2><span id="viewer-app" class="viewer-app muted small"></span></div>
         <span id="viewer-badge" class="badge"></span>
         <span class="grow"></span>
         <span id="viewer-pos" class="muted small mono"></span>
@@ -204,6 +204,7 @@
         <div id="viewer-ph" class="viewer-ph"><span class="spinner" aria-hidden="true"></span><span id="viewer-ph-text">Kutilmoqda…</span></div>
       </div>
       <div class="viewer-foot">
+        <span id="viewer-windows" class="viewer-windows muted small" hidden></span>
         <span class="muted small kbd-hint"><kbd>←</kbd> <kbd>→</kbd> almashtirish · <kbd>Esc</kbd> yopish</span>
         <span class="grow"></span>
         <button id="viewer-lock-btn" class="btn btn-danger"><svg class="i"><use href="#i-lock"/></svg><span>Bloklash</span></button>

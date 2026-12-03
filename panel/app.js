@@ -107,6 +107,14 @@
 
   function onJson(msg) {
     switch (msg.type) {
+      case "activity": {  // faol oyna / ochiq oynalar (faqat dars vaqtida)
+        const d = deviceById(msg.device_id);
+        if (d) {
+          d.activity = { app: msg.app, title: msg.title, windows: msg.windows };
+          render();
+        }
+        break;
+      }
       case "state":
         $("conn-banner").hidden = true;
         state.ready = true;
@@ -326,7 +334,8 @@
       const alert = inLesson ? alertOf(d) : null;
       const hasImg = thumbUrls.has(d.id);
       const group = d.group_id != null ? (state.groups.find((g) => g.id === d.group_id) || {}).name : "";
-      const key = [d.name, d.online, d.locked, alert && alert.label, active, hasImg, inLesson, group].join("|");
+      const app = inLesson && active && d.online ? appLabel(d.activity) : "";
+      const key = [d.name, d.online, d.locked, alert && alert.label, active, hasImg, inLesson, group, app].join("|");
       if (c.key !== key) {
         c.key = key;
         c.root.classList.toggle("is-locked", d.locked);
@@ -336,8 +345,9 @@
         c.name.textContent = d.name; c.name.title = d.name;
         const base = alert ? "Taqiqlangan ilova: " + alert.label
           : !inLesson ? "Darsda emas" + (d.online ? "" : " · offline")
-          : d.locked ? "Bloklangan" + (d.online ? "" : " · offline") : d.online ? "Online" : "Offline";
-        c.sub.textContent = group && !alert ? `${group} · ${base}` : base;
+          : d.locked ? "Bloklangan" + (d.online ? "" : " · offline") : app ? app : d.online ? "Online" : "Offline";
+        c.sub.textContent = group && !alert && !app ? `${group} · ${base}` : base;  // faol oyna bo'lsa — faqat u
+        c.sub.title = app && d.activity ? (d.activity.title || "") : "";
         const st = [];
         if (d.locked) st.push(badge("badge-locked", "lock", "Bloklangan"));
         if (alert) st.push(badge("badge-alert", "alert", alert.label));
@@ -426,6 +436,16 @@
     const next = list[(i + dir + list.length) % list.length];
     if (next && next.id !== viewing) openViewer(next.id);
   }
+  // "chrome.exe" + "YouTube — Google Chrome" → "Chrome · YouTube"; full=true — to'liq sarlavha
+  function appLabel(a, full = false) {
+    if (!a || (!a.app && !a.title)) return "";
+    const app = (a.app || "").replace(/\.exe$/i, "");
+    const nice = app ? app.charAt(0).toUpperCase() + app.slice(1) : "";
+    let title = (a.title || "").trim();
+    if (!full) title = title.replace(/\s+[-—–]\s+[^-—–]*$/, "");  // " — Google Chrome" kabi oxirini olib tashlaymiz
+    if (!title || title.toLowerCase() === app.toLowerCase()) return nice;
+    return nice ? `${nice} · ${title}` : title;
+  }
   function renderViewer() {
     if (viewing === null) return;
     const d = deviceById(viewing);
@@ -433,6 +453,12 @@
     const list = viewable();
     const i = list.indexOf(d);
     $("viewer-name").textContent = d.name;
+    const act = state.lesson.active && d.in_lesson && d.online ? d.activity : null;
+    $("viewer-app").textContent = act ? appLabel(act, true) : "";
+    const wins = act && act.windows && act.windows.length ? act.windows : null;
+    $("viewer-windows").hidden = !wins;
+    $("viewer-windows").textContent = wins ? "Ochiq oynalar: " + wins.join(" · ") : "";
+    $("viewer-windows").title = wins ? wins.join("\n") : "";
     $("viewer-dot").className = "dot " + (d.online ? "dot-online" : "dot-offline");
     $("viewer-pos").textContent = `${i + 1} / ${list.length}`;
     const alert = alertOf(d);
