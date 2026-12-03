@@ -29,7 +29,10 @@ from .config import ws_url
 
 log = logging.getLogger("agent.client")
 
-OFFLINE_UNLOCK_S = 600  # aloqa 10 daqiqadan ko'p uzilsa — xavfsizlik uchun bloklash ochiladi
+# Xavfsizlik (3-bosqich): serverdan HECH QANDAY xabar kelmasa (uzilish YOKI javobsiz "yarim ochiq" ulanish).
+# Sog' ulanishda server har 10 s da hb_ack yuboradi, demak jimlik = aloqa yo'q.
+SHARE_SILENCE_S = 20    # ustoz ekrani oynasi yopiladi (o'quvchi qora/qotgan ekranda qamalib qolmaydi)
+OFFLINE_UNLOCK_S = 60   # dars rejimi tugaydi: bloklash ochiladi, belgi o'chadi
 APPS_FOREGROUND_S = 2.0   # faol oyna tekshiruvi
 APPS_BACKGROUND_S = 10.0  # fondagi jarayonlar tekshiruvi
 
@@ -98,6 +101,7 @@ class AgentClient:
         self.share_active = False  # ustoz ekrani ko'rsatilmoqda
         self.share_frames = 0
         self.disconnected_since: float | None = clock()
+        self.last_rx = clock()  # serverdan oxirgi xabar (matn yoki kadr) kelgan payt
         self.frames_sent = 0
         self.alerts_sent = 0
         self.apps_interval = (APPS_FOREGROUND_S, APPS_BACKGROUND_S)
@@ -180,6 +184,7 @@ class AgentClient:
                 raise ConnectionError(f"kutilmagan javob: {first.get('type')}")
             self.connected = True
             self.disconnected_since = None
+            self.last_rx = self.clock()
             self._activity_sent = self._windows_sent = None  # qayta ulanganda ustoz paneli yangilansin
             self.platform.set_connected(True)
             log.info("ulandi: %s", first.get("name"))
@@ -225,6 +230,7 @@ class AgentClient:
 
     async def _reader(self, ws) -> None:
         async for raw in ws:
+            self.last_rx = self.clock()
             if isinstance(raw, bytes):
                 self._on_binary(raw)
                 continue
@@ -463,14 +469,24 @@ class AgentClient:
 
     # ------------------------------------------------------------ xavfsizlik
     async def _safety_loop(self) -> None:
-        """Dars muddati tugasa yoki aloqa uzoq uzilsa — bloklashni ochish va belgini o'chirish."""
+        """Har soniya: dars muddati, serverdan jimlik — o'quvchi hech qachon qulflangan holda qolib ketmaydi."""
         while True:
             await asyncio.sleep(1)
-            now = self.clock()
-            if self.lesson_active and self.lesson_deadline is not None and now >= self.lesson_deadline:
-                log.info("dars muddati tugadi (lokal) — ochilmoqda")
-                self._set_lesson(False)
-            if (not self.connected and self.disconnected_since is not None
-                    and now - self.disconnected_since > OFFLINE_UNLOCK_S and self.lesson_active):
-                log.info("aloqa uzoq uzildi — xavfsizlik uchun ochilmoqda")
-                self._set_lesson(False)
+            self.safety_check()
+
+    def safety_check(self) -> None:
+        now = self.clock()
+        if self.lesson_active and self.lesson_deadline is not None and now >= self.lesson_deadline:
+            log.info("dars muddati tugadi (lokal) — ochilmoqda")
+            self._set_lesson(False)
+        silent = now - self.last_rx
+        if self.share_active and silent > SHARE_SILENCE_S:
+            log.info("serverdan %.0f s xabar yo'q — ustoz ekrani yopildi", silent)
+            self._set_share(False)
+        if self.lesson_active and silent > OFFLINE_UNLOCK_S:
+            log.info("serverdan %.0f s xabar yo'q — xavfsizlik uchun ochilmoqda", silent)
+            self._set_lesson(False)
+            ws = self._ws
+            if ws is not None:  # "yarim ochiq" ulanish: uzib, qaytadan ulanamiz
+                with contextlib.suppress(Exception):
+                    asyncio.ensure_future(ws.close())

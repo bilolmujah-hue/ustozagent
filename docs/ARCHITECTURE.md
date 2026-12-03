@@ -153,8 +153,9 @@ Ustoz REST so'rovlari `X-Telegram-Init-Data` headeri bilan.
 * Rate limit (TokenBucket): agent JSON 5/s (burst 20), kadr 6/s (burst 12), ustoz 20/s (burst 40).
   Chegaradan oshganlar tashlanadi, juda ko'p bo'lsa ulanish `4429` bilan yopiladi.
 * Dars tashqarisida kadr/alert rad etiladi. Dars `LESSON_MAX_MINUTES` dan keyin avtomatik tugaydi.
-* Agent xavfsizligi: dars tugasa yoki `remaining_s` o'tsa yoki server bilan aloqa 10 daqiqadan ko'p uzilsa —
-  bloklash o'z-o'zidan ochiladi (o'quvchi abadiy qulflanib qolmasligi uchun).
+* Agent xavfsizligi (v2.2): dars tugasa yoki `remaining_s` o'tsa yoki **serverdan 60 s hech qanday xabar kelmasa**
+  (uzilish yoki javobsiz "yarim ochiq" ulanish; sog' ulanishda har 10 s `hb_ack` keladi) — bloklash o'z-o'zidan
+  ochiladi; ustoz ekrani oynasi 20 s jimlikda yopiladi (o'quvchi abadiy qulflanib qolmasligi uchun).
 
 ## 7. Agent ichki tuzilishi
 

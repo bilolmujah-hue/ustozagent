@@ -11,6 +11,42 @@ yangilanadi). Telegram ichidagi panelda "Bu funksiya kompyuterdagi brauzerda ish
 kechikish), o'lcham va trafik (`1920×1080 · ~80 KB/s`), **Matn / Video** sifat almashtirgich, **Kartalar** (ulashish
 paytida o'quvchilar ekrani ham kelsin), **To'xtatish** (yoki **Esc**).
 
+## Nega ishlamagan edi (3-bosqich, isbotlangan)
+
+Lokal sinovda haqiqiy agent oynasi (1-kadr 347 ms) va Chrome'dagi haqiqiy panel (`getDisplayMedia`) ishladi —
+muammo o'quvchilardagi **v1.2.0 agentida** edi:
+
+1. Server ulashish boshlanishi bilan `share active` va **darhol** birinchi kadrni yuboradi.
+2. v1.2.0 dekoderi kadr oyna ochilishidan oldin kelsa uni **tashlab yuborardi** (`if not sizes: continue`)
+   va oyna ochilganda qayta uyg'onmasdi.
+3. Panel kadrni faqat ustoz ekrani **o'zgarganda** yuboradi → statik slaydda o'quvchi "Ustoz ekrani ochilmoqda…"
+   qora ekranida qotib qolardi (sichqoncha qimirlagandagina rasm chiqardi).
+
+Isbot: bir xil ketma-ketlik (avval kadr, keyin oyna) — v1.2.0 dekoderi 0 ta kadr ko'rsatdi, hozirgisi 1 ta.
+
+**Tuzatish:** agent dekoderi v2.0.0+ da kadrni oyna ochilguncha saqlaydi. O'quvchilar yangilanmaguncha ham ishlashi
+uchun server 1-kadr ekranda ko'ringanini tasdiqlamagan agentga oxirgi kadrni 1.5 / 3 / 4.5 s da qayta yuboradi
+(eng ko'pi 3 marta; tasdiqlagan yangi agentlarga qo'shimcha trafik yo'q).
+
+## Xavfsizlik: o'quvchi qulflanib qolmaydi
+
+| Holat | Natija |
+|---|---|
+| Ustoz «To'xtatish» / Esc / brauzerning "Ulashishni to'xtatish" | hamma oyna darhol yopiladi, klaviatura ochiladi |
+| Ustoz brauzeri yopildi / uzildi | server ulashishni darhol to'xtatadi |
+| Ustoz brauzeri javob bermay qoldi | 60 s (ping yo'q) → server ulashishni to'xtatadi |
+| Agent ↔ server aloqasi uzildi | oyna darhol yopiladi |
+| Server javob bermaydi (yarim ochiq ulanish) | 20 s jimlik → oyna yopiladi; 60 s → bloklash ochiladi, dars rejimi tugaydi |
+| `LESSON_MAX_MINUTES` tugadi | server darsni tugatadi; server javob bermasa ham agent o'z muddatida ochiladi |
+
+## Nega `getDisplayMedia` (brauzer), alohida desktop dastur emas
+
+* Ustoz hech narsa o'rnatmaydi — Chrome/Edge/Firefox (Windows, Mac, Linux) da bir bosish; qaysi ekran yoki oyna
+  ko'rsatilishini brauzer o'zi so'raydi (maxfiylik: tasodifan boshqa oyna ko'rinmaydi).
+* Ekran kadri ustoz brauzerida JPEG ga siqiladi — server faqat uzatadi (qayta siqmaydi, diskka yozmaydi).
+* Kamchiligi: Telegram ichidagi panelda ishlamaydi (WebView `getDisplayMedia` bermaydi) — panel "Kompyuterda ochish"
+  ni taklif qiladi. Desktop dastur faqat brauzer umuman yo'q bo'lsa kerak bo'lardi.
+
 ## Qanday ishlaydi
 
 ```

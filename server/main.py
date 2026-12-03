@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -22,6 +23,29 @@ from .websession import WebAuth
 from .ws import agent_ws, teacher_ws
 
 log = logging.getLogger("server")
+
+_SECRET_QUERY = re.compile(r"([?&](?:t|token|init_data)=)[^&\s]+")
+
+
+def _mask(m: re.Match) -> str:
+    return m.group(1) + "***"
+
+
+class RedactSecrets(logging.Filter):
+    """uvicorn kirish logida bir martalik kirish havolasi (`/auth/login?t=...`) va boshqa tokenlar yashiriladi."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(_SECRET_QUERY.sub(_mask, a) if isinstance(a, str) else a for a in record.args)
+        elif isinstance(record.msg, str):
+            record.msg = _SECRET_QUERY.sub(_mask, record.msg)
+        return True
+
+
+def install_log_redaction() -> None:
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, RedactSecrets) for f in access.filters):
+        access.addFilter(RedactSecrets())
 
 PANEL_DIR = Path(__file__).resolve().parent.parent / "panel"
 TICK_S = 2.0
@@ -47,6 +71,7 @@ async def _tick_loop(hub: Hub, tracker: FailedAuthTracker, app_state=None) -> No
 
 def create_app(settings: Settings | None = None, notifier: Notifier | None = None,
                start_bot: bool = True) -> FastAPI:
+    install_log_redaction()
     settings = settings or Settings.from_env()
     logging.basicConfig(level=getattr(logging, settings.log_level, logging.INFO),
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")

@@ -4,8 +4,9 @@
 - **Ctrl+Alt+Del** ni oddiy dastur bloklay olmaydi (Windows xavfsizlik ketma-ketligi). Undan Task Manager, foydalanuvchini
   almashtirish yoki chiqish mumkin. Bloklash oynasi doim tepada qoladi va fokusni qaytarib oladi, lekin Task Manager
   orqali agentni o'ldirish mumkin (watchdog 1–3 s da tiklaydi va qayta bloklaydi).
-- Agent server bilan aloqa **10 daqiqadan ko'p** uzilsa o'zini ochadi (o'quvchi abadiy qulflanib qolmasligi uchun).
-  O'quvchi Wi-Fi ni o'chirib 10 daqiqa kutsa — ochiladi; dars vaqtida ustozga "aloqa uzildi" xabari baribir boradi.
+- Agent serverdan **60 soniya** xabar olmasa o'zini ochadi (o'quvchi abadiy qulflanib qolmasligi uchun; talab).
+  O'quvchi Wi-Fi ni o'chirib 1 daqiqa kutsa — ochiladi; ustozga "aloqa uzildi" xabari boradi va Wi-Fi qaytishi
+  bilan server agentni yana bloklaydi.
 - UAC oynalari va "Secure Desktop" ustiga bloklash oynasi chiqa olmaydi.
 
 ## O'rnatish va barqarorlik
@@ -51,7 +52,8 @@
   "kam yuklanadigan fayl" deb ogohlantiradi. Yechim: istisno; uzoq muddatda — kod imzolash sertifikati.
 
 ## Mac
-- Mac agent (9-bosqich) hali yo'q.
+- Mac agent (9-bosqich) hali yo'q. Ulashish oynasi (Tk) Mac'da ham ochiladi, lekin klaviatura ushlagichi faqat Windows'da:
+  Mac'da o'quvchi Cmd+Tab bilan oynadan chiqishi mumkin (oyna har soniyada qayta tepaga chiqariladi).
 
 ---
 

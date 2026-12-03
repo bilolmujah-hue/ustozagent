@@ -47,6 +47,8 @@ MAX_GROUPS = 50                  # bitta ustozdagi sinflar
 MAX_TEACHERS = 200
 GROUP_NAME_MAX = 32
 PENDING_TTL_S = 24 * 3600        # tasdiqlanmagan so'rov 24 soatdan keyin o'chiriladi
+SHARE_RESEND_AFTER_S = 1.5       # 1-kadr ko'ringani tasdiqlanmasa — oxirgi kadr qayta yuboriladi
+SHARE_RESEND_MAX = 3             # (v1.2.0 agent oyna ochilmasdan kelgan kadrni tashlab yuborardi)
 
 
 @dataclass
@@ -114,6 +116,7 @@ class ShareState:
     showing: set[int] = field(default_factory=set)  # oynani ko'rsatayotganini tasdiqlagan agentlar
     sent_at: dict[int, float] = field(default_factory=dict)   # agentga "share active" yuborilgan payt
     first_ms: dict[int, int] = field(default_factory=dict)    # buyruqdan o'quvchi ekranida 1-kadrgacha (ms)
+    resent: dict[int, int] = field(default_factory=dict)      # tasdiqlanmagan agentlarga qayta yuborishlar soni
     bucket: TokenBucket = field(default_factory=lambda: TokenBucket(8, 16))
 
 
@@ -1393,6 +1396,7 @@ class Hub:
         if sh and self.share_targets(s.device_id):
             sh.sent_at[s.device_id] = self.clock()
             sh.first_ms.pop(s.device_id, None)
+            sh.resent.pop(s.device_id, None)
             s.peer.send_json({"type": "share", "active": True})
             if sh.frame:
                 s.peer.send_share(sh.frame)
@@ -1526,6 +1530,7 @@ class Hub:
         for r in list(self.rooms.values()):
             if not r.lesson_active:
                 continue
+            self._share_repair(r, now)
             # 3) dars vaqtida 30 s dan ko'p offline → shu xona ustoziga Telegram
             for did, since in list(self.offline_since.items()):
                 if (did in r.members and did in self.seen_in_lesson and did not in self.offline_notified
@@ -1539,6 +1544,20 @@ class Hub:
                 await self.stop_lesson("auto", r.key)
         # 5) yig'ilgan alertlar
         self.alerts.flush()
+
+    def _share_repair(self, r: Room, now: float) -> None:
+        """Ulashish ochilgan, lekin 1-kadr ekranda ko'ringani tasdiqlanmagan agentga oxirgi kadr qayta yuboriladi.
+        Eski agentlar (v1.2.0) "shown" yubormaydi va oyna ochilishidan oldin kelgan kadrni tashlab yuboradi —
+        statik slaydda o'quvchi "ochilmoqda…" da qotib qolardi. Yangi agentlar tasdiqlaydi — ularga qo'shimcha trafik yo'q."""
+        sh = r.share
+        if not sh or not sh.frame:
+            return
+        for did in self.share_target_ids(r.key):
+            if did in sh.first_ms or sh.resent.get(did, 0) >= SHARE_RESEND_MAX:
+                continue
+            if now - sh.sent_at.get(did, now) >= SHARE_RESEND_AFTER_S * (sh.resent.get(did, 0) + 1):
+                sh.resent[did] = sh.resent.get(did, 0) + 1
+                self.agents[did].peer.send_share(sh.frame)
 
     async def shutdown(self) -> None:
         for s in list(self.agents.values()) + list(self.waiting.values()):
