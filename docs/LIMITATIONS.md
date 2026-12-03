@@ -9,6 +9,12 @@
   bilan server agentni yana bloklaydi.
 - UAC oynalari va "Secure Desktop" ustiga bloklash oynasi chiqa olmaydi.
 
+## Shaffoflik belgisi
+- Dars holati soat yonidagi tray ikonkasida (ekrandagi doimiy yozuv o'quvchilarni bezovta qilgani uchun olib tashlandi).
+  Windows 11 yangi ikonkalarni odatda "^" ostiga yashiradi — shuning uchun dars boshida bildirishnoma ham chiqadi.
+  O'quvchi "Fokus"/"Bezovta qilmang" rejimini yoqsa bildirishnoma ko'rinmasligi mumkin.
+- Tray ishga tushmasa (explorer ishlamayapti, Mac) — avtomatik ravishda eski ekrandagi belgi ko'rsatiladi.
+
 ## O'rnatish va barqarorlik
 - **Admin huquqli o'quvchi** agentni butunlay o'chira oladi (har ikkala usulda). O'quvchilarga standart hisob bering.
 - **A usuli (o'quvchi o'zi o'rnatgan):** hamma narsa o'quvchi papkasida (`%LOCALAPPDATA%`) — u autostartni (`HKCU\…\Run`)

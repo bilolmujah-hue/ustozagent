@@ -1,4 +1,5 @@
-"""Tkinter UI (asosiy oqimda): ro'yxatdan o'tish oynasi, "Dars nazorati" belgisi, bloklash oynalari.
+"""Tkinter UI (asosiy oqimda): ro'yxatdan o'tish oynasi, tray ikonkasi (yoki zaxira "Dars nazorati" belgisi),
+bloklash oynalari.
 
 Boshqa oqimlardan faqat thread-safe metodlar (set_lesson, apply_lock, ...) chaqiriladi —
 ular buyruqni navbatga qo'yadi, Tk esa `after()` orqali bajaradi.
@@ -67,6 +68,9 @@ class TkUI:
         self.share = ShareView(self.root, self._monitors, self.call)
         self.share_on = False      # ustoz ekrani ko'rsatilmoqda (boshqa oqimdan o'qiladi)
         self._enforcing = False
+        from .tray import Tray
+        self.tray = Tray()  # dars holati soat yonidagi ikonkada; ishlamasa — ekrandagi belgi (zaxira)
+        self.tray.start()
         self.root.after(DRAIN_MS, self._drain)
         self.root.after(1500, self._keep_on_top)
 
@@ -103,6 +107,7 @@ class TkUI:
         return self.share.windows
 
     def quit(self) -> None:
+        self.tray.stop()
         self.call(self.root.quit)
 
     def run(self) -> None:
@@ -133,12 +138,15 @@ class TkUI:
 
     def _set_connected(self, connected: bool) -> None:
         self.connected = connected
+        self.tray.update(self.lesson, connected)
         self._refresh_indicator()
 
     def _set_lesson(self, active: bool) -> None:
         self.lesson = active
+        self.tray.update(active, self.connected)
         if active:
-            self._show_indicator()
+            if not self.tray.available:  # tray yo'q (Mac / explorer ishlamayapti) — shaffoflik uchun ekrandagi belgi
+                self._show_indicator()
         else:
             self._hide_indicator()
             self._set_share(False)
@@ -159,9 +167,10 @@ class TkUI:
 
     # ---------------------------------------------------------------- belgi
     def _show_indicator(self) -> None:
-        """Pastki o'ng burchakda kichik, doim tepadagi, yopib bo'lmaydigan "Dars nazorati yoqilgan" belgisi."""
+        """ZAXIRA (tray ishlamasa): pastki o'ng burchakda doim tepadagi "Dars nazorati yoqilgan" belgisi."""
         if self.indicator is not None:
             return
+        log.info("tray yo'q — ekrandagi zaxira belgi ko'rsatildi")
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)          # sarlavha va yopish tugmasi yo'q
         win.attributes("-topmost", True)

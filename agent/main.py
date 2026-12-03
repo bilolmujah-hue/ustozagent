@@ -121,6 +121,9 @@ def selftest() -> int:
         import psutil  # noqa: F401
         import win32gui  # noqa: F401
 
+        import pystray._win32  # noqa: F401  (tray ikonkasi; PyInstaller hidden-import tekshiruvi)
+
+        from . import tray  # noqa: F401
         from .windows import apps, keyhook  # noqa: F401
         apps.WindowsApps()
     log.info("selftest OK (%s) server=%s", build_info.VERSION, build_info.SERVER_URL or "-")

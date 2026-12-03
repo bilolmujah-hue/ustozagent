@@ -69,8 +69,8 @@ getDisplayMedia → canvas → JPEG ──▶ faqat xotirada oxirgi kadr ──�
   o'quvchilarga; darsda bo'lmaganlarga hech narsa yuborilmaydi.
 * **Agent** (`agent/ui_share.py`): `share` xabari kelishi bilan oyna darhol ochiladi — «Ustoz ekrani yuklanmoqda…»;
   kadr kelishi bilan almashadi. Har monitorda doim tepadagi oyna, tepada kichik "Ustoz ekrani" yorlig'i.
-  Bloklashdagi himoya: `overrideredirect`, fokusni qaytarib olish, Win/Alt+Tab/Alt+F4 hook. Bloklash oynasi va
-  "Dars nazorati yoqilgan" belgisi uning ustida turadi. Birinchi kadr ekranda chizilgach agent
+  Bloklashdagi himoya: `overrideredirect`, fokusni qaytarib olish, Win/Alt+Tab/Alt+F4 hook. Bloklash oynasi (va tray
+  ishlamasa — zaxira "Dars nazorati yoqilgan" belgisi) uning ustida turadi. Birinchi kadr ekranda chizilgach agent
   `share_status{showing, shown}` yuboradi — server kechikishni hisoblaydi (panelda **1-kadr … s**).
 * **Yopilish:** ustoz "To'xtatish"/Esc bosadi, brauzerda "Ulashishni to'xtatish" bosiladi, ustoz brauzeri uziladi
   (tab yopildi, internet), dars tugaydi, o'quvchi darsdan chiqariladi, bot `/ulashish_toxtat`, yoki agentning server

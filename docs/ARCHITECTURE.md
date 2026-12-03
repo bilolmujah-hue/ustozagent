@@ -9,7 +9,7 @@
  │  • ekran olish (mss)    │ JSON +   │  /ws/agent   /ws/teacher     │ JSON + │ (panel/, /panel) │
  │  • bloklash oynasi (tk) │ binary   │  /api/...    /health /panel  │ binary └──────────────────┘
  │  • ilova nazorati       │          │  Hub (xotiradagi jonli holat)│
- │  • "Dars nazorati" belgi│          │  SQLite (DATABASE_PATH)      │  Bot API ┌──────────────┐
+ │  • tray ikonkasi        │          │  SQLite (DATABASE_PATH)      │  Bot API ┌──────────────┐
  └─────────────────────────┘          │  aiogram bot (polling)       │ ───────▶ │ Telegram bot │
                                       └──────────────────────────────┘          └──────────────┘
 ```
@@ -42,7 +42,8 @@ agent/
   capture.py              # mss → Pillow → JPEG, o'zgarishni aniqlash xeshi
   policy.py               # blocklist/whitelist moslash (platformaga bog'liq emas)
   client.py               # asyncio WS klient: hello, heartbeat, rejimlar, qayta ulanish
-  ui_tk.py                # Tk: enroll oynasi, bloklash oynalari, "Dars nazorati" belgisi
+  ui_tk.py                # Tk: enroll oynasi, bloklash oynalari, zaxira "Dars nazorati" belgisi
+  tray.py                 # tray ikonkasi (pystray, Windows): dars — qizil, aks holda kulrang; dars boshida bildirishnoma
   windows/keyhook.py      # low-level keyboard hook (ctypes)
   windows/apps.py         # faol oyna sarlavhasi + jarayon nomi (win32gui + psutil)
   watchdog.py             # agent + kuzatuvchi jarayon (7-bosqich)
@@ -309,7 +310,7 @@ To'xtash sabablari: `teacher`, `teacher_left` (ustoz WebSocket'i uzildi/timeout)
 * **Lenta:** ≥1280px da o'ng yon panel, kichik ekranda pastki varaq (qo'ng'iroqda o'qilmaganlar soni).
 * **Agent** (`agent/ui_theme.py`): o'sha palitra; Tk chizig'i silliqlanmagani uchun ikon/yumaloq shakllar Pillow'da
   4× chizilib kichraytiriladi (4K/retina tiniq). Bloklash ekrani — qizil emas, tinch ko'k-kulrang, markazda yumshoq nur
-  (dithering bilan), qulf belgisi, "Notebook bloklandi". Belgi — yumaloq "pill" (`-transparentcolor`), qizil nuqta
+  (dithering bilan), qulf belgisi, "Notebook bloklandi". Zaxira belgi (faqat tray ishlamasa) — yumaloq "pill" (`-transparentcolor`), qizil nuqta
   yonib-o'chadi, aloqa yo'q bo'lsa "· aloqa yo'q". Ro'yxatdan o'tish oynasi — faqat ism.
 * **Tekshiruv:** Playwright (Chrome) bilan 390/768/1440/2560 px × qorong'i/yorug' — `docs/screenshots/`.
   Agent oynalari rasmlari `tools/render_agent_mockups.py` (faqat Pillow — ekran rasmga olinmaydi).

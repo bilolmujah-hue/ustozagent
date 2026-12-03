@@ -24,7 +24,7 @@ Telegram va Railway hali shart emas — sizning kompyuteringiz server bo'ladi, n
 ## Tekshiriladigan narsalar (natijani menga yozing)
 | # | Harakat | Kutilgan natija |
 |---|---|---|
-| 1 | Dars boshlandi | Notebook ekranining pastki o'ng burchagida qizil ● "Dars nazorati yoqilgan" |
+| 1 | Dars boshlandi | Soat yonidagi Sinf nazorat belgisi qizil bo'ladi, "Dars nazorati yoqildi" bildirishnomasi chiqadi |
 | 2 | Panelda karta | 2–3 s ichida notebook ekrani thumbnail ko'rinadi, ekranda biror narsa o'zgarsa yangilanadi |
 | 3 | Kartani bosing | Katta ko'rinish, ~1 s da yangilanadi; yopilganda kartaga qaytadi |
 | 4 | **🔒 Blokla** | Notebookda butun ekran (barcha monitorlar) qora: "Notebook bloklandi. Ustoz ruxsat bergunicha kuting." |

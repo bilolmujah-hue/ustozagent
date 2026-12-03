@@ -54,6 +54,7 @@ jobs:
         run: |
           python -m PyInstaller --noconfirm --clean --onefile --noconsole --name SinfNazorat --paths . `
             --hidden-import agent.windows.keyhook --hidden-import agent.windows.apps `
+            --hidden-import agent.tray --hidden-import pystray._win32 `
             --distpath build/dist --workpath build/work --specpath build agent_entry.py
 
       - name: Selftest (.exe ichidagi modullar)

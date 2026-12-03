@@ -5,7 +5,9 @@ taqiqlangan ilova (YouTube, o'yinlar, ijtimoiy tarmoqlar…) ochilsa Telegramdan
 
 - Tizim **faqat dars vaqtida** ishlaydi: "Dars boshlash" bosilganda yoqiladi, "Dars tugatish" (yoki 90 daqiqa) bilan
   to'liq o'chadi va hamma notebook ochiladi.
-- Dars vaqtida o'quvchi ekranida doim **🔴 "Dars nazorati yoqilgan"** belgisi turadi.
+- Shaffoflik: soat yonidagi **Sinf nazorat** belgisi dars vaqtida qizil (ustiga olib borilsa — "Dars nazorati
+  yoqilgan — ustoz ekraningizni ko'rishi mumkin"), dars boshlanganda bildirishnoma chiqadi. Tray ishlamasa —
+  ekran burchagida "Dars nazorati yoqilgan" belgisi.
 - Ekran rasmlari **hech qachon diskka yoki bazaga yozilmaydi** — faqat xotirada, faqat ulangan ustozga uzatiladi.
 - Panel ikki joyda: **Telegram ichida** (Web App) va **kompyuter brauzerida** (bir martalik havola → xavfsiz sessiya).
 - **Ustoz ekranini ulashish:** kompyuter brauzeridan bir bosishda ekraningiz o'quvchilar notebookida to'liq ekranda.

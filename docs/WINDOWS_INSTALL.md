@@ -71,7 +71,8 @@ admin nusxasini ishga tushiradi.
 
 ## Tekshirish (ikkala usulda)
 - Task Manager → Details: 2–4 ta `SinfNazorat.exe` (agent + kuzatuvchi). Bittasini o'chirsangiz, 2–3 soniyada qaytadi.
-- Panelda **▶ Dars boshlash** → notebook ekranining pastki o'ng burchagida qizil ● "Dars nazorati yoqilgan".
+- Panelda **▶ Dars boshlash** → soat yonidagi Sinf nazorat belgisi qizil bo'ladi va "Dars nazorati yoqildi" bildirishnomasi chiqadi
+  (Windows 11 da belgi "^" ostida bo'lishi mumkin).
 - Notebookni qayta yoqing → foydalanuvchi kirganda agent o'zi ishga tushadi (dars bo'lmasa ko'rinmaydi).
 
 ## Muammolar

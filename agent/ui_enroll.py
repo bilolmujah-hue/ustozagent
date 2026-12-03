@@ -14,8 +14,8 @@ from . import ui_theme as th
 from .ui_widgets import Field, RoundButton
 
 INTRO = ("Bu dastur faqat dars vaqtida ishlaydi: ustoz ekraningizni ko'radi va kerak bo'lsa "
-         "notebookni vaqtincha bloklaydi. Dars paytida ekran burchagida "
-         "«Dars nazorati yoqilgan» belgisi turadi.")
+         "notebookni vaqtincha bloklaydi. Dars paytida soat yonidagi belgi qizil bo'ladi "
+         "va dars boshlanganda bildirishnoma chiqadi.")
 
 
 class EnrollWindow:
